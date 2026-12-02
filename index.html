@@ -2534,7 +2534,13 @@ html.rm .fx-em *{animation:none}
 .sysm{padding:12px 14px;border-radius:14px;background:var(--paper)} .sysm.new{box-shadow:inset 3px 0 0 var(--pink)}
 .sysm b{font-size:14px} .sysm p{font-size:13.5px;line-height:1.6;margin-top:4px;color:var(--ink-2)} .sysm time{display:block;font-size:11.5px;color:var(--ink-3);margin-top:6px}
 /* ===== 用户权益与合规：协议页 / 设置列表 / 收款账户 / 注销 / 拉黑 ===== */
-footer .ft-legal{margin-top:6px} footer .ft-legal a{text-decoration:underline;text-underline-offset:3px;color:var(--ink-2)}
+footer .ft-legal{flex:1 0 100%;margin-top:4px;padding-top:18px;border-top:1px solid var(--rule);display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center} footer .ft-legal a{text-decoration:underline;text-underline-offset:3px;color:var(--ink-2)}
+/* 页脚最下面整行居中：首页 · 关于我们 · 商家入驻流程 一行醒目些；协议、地址电话、版权备案每项一段，窄屏自动折行 */
+footer .ft-nav{display:flex;flex-wrap:wrap;gap:4px 22px;justify-content:center;font-size:14px;font-weight:600;margin-bottom:2px}
+footer .ft-nav a{color:var(--ink);text-decoration:none;padding:6px 0}
+footer .ft-nav a:hover{text-decoration:underline}
+footer .ft-row{display:flex;flex-wrap:wrap;gap:0 14px;justify-content:center}
+footer .ft-row>span{overflow-wrap:anywhere}
 .doc-w{max-width:780px}
 .doc-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 calc(var(--g) * -1) 18px;padding:0 var(--g)} .doc-nav::-webkit-scrollbar{display:none} .doc-nav .chip{flex:none}
 .doc{font-size:15px;line-height:1.85;color:var(--ink-2)}
@@ -5402,7 +5408,7 @@ function drawTpl(g, w, h, look, t, L){
 let CLEAN = [], MOUNTS = [], PCLEAN = [];
 const onMount = f => MOUNTS.push(f), onClean = f => CLEAN.push(f);
 /* 路由代码使用原生经典脚本，保留共享状态和无构建部署；失败可重试。 */
-const BUNDLES = {admin:{src:'scripts/views-admin-v1.js?v=20261030-2'},finance:{src:'scripts/views-payments-v1.js?v=20261111-2'},audio:{src:'scripts/views-audio-v1.js?v=20261030-sec'},docs:{src:'scripts/docs-v1.js?v=20261110-oauth'}};
+const BUNDLES = {admin:{src:'scripts/views-admin-v1.js?v=20261202-ft'},finance:{src:'scripts/views-payments-v1.js?v=20261111-2'},audio:{src:'scripts/views-audio-v1.js?v=20261030-sec'},docs:{src:'scripts/docs-v1.js?v=20261110-oauth'}};
 let liveRefreshFrame = 0;
 function scheduleLiveRefresh(){ if (liveRefreshFrame) return; liveRefreshFrame = requestAnimationFrame(() => { liveRefreshFrame = 0; rerender(); }); }
 function loadBundle(name){ const state = BUNDLES[name]; if (state.ready) return Promise.resolve(); if (state.task) return state.task;
@@ -8186,14 +8192,19 @@ Object.assign(ACTIONS, {
    原型阶段数据存在本地；接后端时，这些操作换成对应接口即可（见 CLAUDE.md「用户权益与合规」） */
 
 /* —— 主体与备案（后台「平台参数」里填；没填就不显示） —— */
-ADM.site ||= {co:'', icp:'', psb:'', mail:''};
+ADM.site ||= {co:'', icp:'', psb:'', mail:'', addr:'', tel:''}; ADM.site.addr ??= ''; ADM.site.tel ??= '';
 ADM.payee ||= {}; ADM.closing ||= {};
 const coName = () => ADM.site.co || '【公司全称】';
-function footLegal(){ const el = $('#ftLegal'); if (!el) return; const s = ADM.site, rec = (s.psb.match(/\d{6,}/) || [''])[0];
-  el.innerHTML = `${[['terms', '用户协议'], ['privacy', '隐私政策'], ['rules', '社区规范'], ['license', '素材使用许可'], ['seller', '卖家协议'], ['copyright', '版权投诉']].map(([k, l]) => `<a href="#doc-${k}">${l}</a>`).join(' · ')}`
-    + (s.icp ? `<br><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">${esc(s.icp)}</a>` : '')
-    + (s.psb ? `${s.icp ? ' · ' : '<br>'}<a href="https://beian.mps.gov.cn/#/query/webSearch${rec ? '?code=' + rec : ''}" target="_blank" rel="noopener">${esc(s.psb)}</a>` : '')
-    + (s.co ? `<br>© ${new Date().getFullYear()} ${esc(s.co)}` : ''); }
+/* 页脚三行（支付 / 备案审核要求页脚能看到）：首页 · 关于我们 · 商家入驻流程 + 协议 / 公司地址 · 联系电话 / © 年份 公司全称 · ICP · 公安备案。后台没填的项不显示 */
+function footLegal(){ const el = $('#ftLegal'); if (!el) return; const s = ADM.site, rec = ((s.psb || '').match(/\d{6,}/) || [''])[0];
+  const nav = [['#home', '首页'], ['#doc-about', '关于我们'], ['#doc-join', '商家入驻流程']].map(([h, l]) => `<a href="${h}">${l}</a>`).join('');
+  const docs = [['terms', '用户协议'], ['privacy', '隐私政策'], ['rules', '社区规范'], ['license', '素材使用许可'], ['seller', '卖家协议'], ['copyright', '版权投诉']].map(([k, l]) => `<a href="#doc-${k}">${l}</a>`).join('');
+  const tel = s.tel ? `联系电话：<a href="tel:${esc(s.tel.replace(/[^\d+]/g, ''))}">${esc(s.tel)}</a>` : '';
+  const contact = [s.addr ? `公司地址：${esc(s.addr)}` : '', tel, s.mail ? `客服邮箱：<a href="mailto:${esc(s.mail)}">${esc(s.mail)}</a>` : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('');
+  const own = [s.co ? `© ${new Date().getFullYear()} 版权所有 · ${esc(s.co)}` : '',
+    s.icp ? `<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">${esc(s.icp)}</a>` : '',
+    s.psb ? `<a href="https://beian.mps.gov.cn/#/query/webSearch${rec ? '?code=' + rec : ''}" target="_blank" rel="noopener">${esc(s.psb)}</a>` : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('');
+  el.innerHTML = `<span class="ft-nav">${nav}</span><span class="ft-row">${docs}</span>${contact ? `<span class="ft-row">${contact}</span>` : ''}${own ? `<span class="ft-row">${own}</span>` : ''}`; }
 footLegal();
 
 /* —— 协议与规则（草案：上线前必须请律师按公司实际情况审定） —— */
@@ -8213,9 +8224,27 @@ const DOCS = new Proxy({terms:{t:'用户协议'},privacy:{t:'隐私政策'},coll
     '把下面的模板复制出来填好、双方签字（电子签名也可以），上架时在「来源与授权」里上传照片或 PDF。',
     '用了别人做的素材，先看下面的「第三方素材速查」，确认许可允许再次销售。']}},{get:(meta,key) => window.CtrlzDocBodies?.[key] || meta[key]});
 const DOC_ORD = ['terms', 'privacy', 'collect', 'share', 'rules', 'copyright', 'refund', 'seller', 'license', 'consent'];
+/* 页脚的「关于我们」「商家入驻流程」：借用协议页的路由和返回规则（#doc-about / #doc-join），但不是协议——不进上面的页签、不显示生效日期和草案标记，正文直接写在这里。
+   公司名、地址、电话、邮箱、抽成都用当前值（后台「平台参数」） */
+Object.assign(DOCS, {
+  about:{t:'关于我们', info:true, get s(){ const S = ADM.site;
+    return [
+      ['CTRL Z 是什么', ['CTRL Z 是一个面向音乐、声音和视觉创作者的社区和数字资源商城。创作者可以在这里发布作品、交流心得，也可以开店出售自己制作的数字资源，比如采样和鼓组、合成器预设、TouchDesigner 工程与组件、视觉素材、Max / Pd 补丁。']],
+      ['运营主体', [`CTRL Z 由 ${coName()} 运营。平台为买卖双方提供信息发布、交易撮合和技术服务，商城里的商品由入驻的创作者提供，每件商品上架前都经过平台审核。`]],
+      ['联系我们', [S.addr && `公司地址：${S.addr}`, S.tel && `联系电话：${S.tel}`, S.mail && `客服邮箱：${S.mail}`, '登录后也可以在私信里给「CTRL Z 官方」留言。'].filter(Boolean)]]; }},
+  join:{t:'商家入驻流程', info:true, get s(){ return [
+    ['谁可以入驻', ['年满 18 周岁、能完成实名认证的创作者都可以申请。平台只做原创数字资源交易：你上架的东西必须是你自己做的，或者你有权再授权给别人。']],
+    ['第 1 步 · 申请入驻', ['登录后进入「我」页面的店铺页签，点「上架作品」；还没有邀请码就点「申请入驻」，填写真实姓名、身份证号、手机号、想卖的分类和作品链接（B 站、小红书、个人主页等都可以）。']],
+    ['第 2 步 · 平台审核', ['平台在 1–2 个工作日内审核，结果通过私信里的「CTRL Z 官方」通知你；审核通过会同时发给你开店邀请码。']],
+    ['第 3 步 · 开通店铺', ['填写邀请码，阅读并勾选同意《卖家服务协议》和《素材使用许可》，店铺就开通了。之后在「工作室」里管理商品、查看收入与结算。']],
+    ['第 4 步 · 上架商品', ['在工作室「我的产品」里上架，按五步填写：是什么、封面、文件、怎么试听、来源与授权。', '用到第三方素材要写明来源并附授权文件；有能认出是谁的人声、人像或请了乐手演奏，要上传对方签的授权书；用了 AI 要写明。']],
+    ['第 5 步 · 商品审核', ['提交后进入平台审核，必要时会请你补充材料。审核通过后商品出现在商城里，买家可以试听、下单。']],
+    ['第 6 步 · 成交与结算', [`买家付款后即可下载。平台收取成交价 ${+(PLAT*100).toFixed(2)}% 的技术服务费，加上支付通道手续费，其余部分按《卖家服务协议》结算给你。`]]]; },
+    foot:'<p class="mut2">详细约定见 <a href="#doc-seller">《卖家服务协议》</a> 和 <a href="#doc-license">《素材使用许可》</a>。</p>'}});
 // 正文里 **…** = 加粗提示（格式条款里减轻平台责任、限制对方权利的条款要显著提示，《民法典》第四百九十六条）
 const docB = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 function docHTML(k){ const d = DOCS[k]; if (!d) return '';
+  if (d.info) return `<div class="doc" data-doc-body="${esc(k)}">${d.s.map(([h, ps]) => `<h2>${h}</h2>${ps.length > 1 ? `<ul>${ps.map(p => `<li>${docB(p)}</li>`).join('')}</ul>` : `<p>${docB(ps[0])}</p>`}`).join('')}${d.foot || ''}</div>`;
   if (!BUNDLES.docs.ready){ if (!BUNDLES.docs.error) loadBundle('docs').catch(() => {});
     return `<div class="doc" data-doc-body="${esc(k)}">${BUNDLES.docs.error ? '<p>正文暂时无法加载</p><button class="pill lt" data-act="bundle-retry" data-v="docs">重试</button>' : '<i class="spin"></i><p>正在读取正文…</p>'}</div>`; }
   const sum = d.sum ? `<div class="doc-sum"><b>要点</b><ul>${d.sum.map(p => `<li>${docB(p)}</li>`).join('')}</ul><span>以下正文才是完整约定；加粗的条款请特别留意。</span></div>` : '';
@@ -8224,7 +8253,7 @@ function docHTML(k){ const d = DOCS[k]; if (!d) return '';
   return `<div class="doc" data-doc-body="${esc(k)}"><p class="doc-m">生效日期：${DOC_D}${d.v ? ' · 版本 ' + d.v : ''} · ${esc(coName())}</p><p class="doc-draft">草案 · 上线前需律师按公司实际情况审定</p>${body}</div>`; }
 ROUTES.doc = k => { if (!DOCS[k]) k = 'terms';
   return `<div class="wrap msub doc-w"><div class="sub-h"><button class="hd-back" data-act="back" aria-label="返回">${IC.back}</button><h1>${DOCS[k].t}</h1></div>
-    <div class="rail doc-nav">${DOC_ORD.map(x => `<button class="chip ${x === k ? 'on' : ''}" data-act="doc-tab" data-v="${x}">${DOCS[x].t}</button>`).join('')}</div>${docHTML(k)}</div>`; };
+    ${DOCS[k].info ? '' : `<div class="rail doc-nav">${DOC_ORD.map(x => `<button class="chip ${x === k ? 'on' : ''}" data-act="doc-tab" data-v="${x}">${DOCS[x].t}</button>`).join('')}</div>`}${docHTML(k)}</div>`; };
 const docSheet = k => sheet(`<h3>${DOCS[k].t}</h3>${docHTML(k)}`);   // 登录面板里打开：用面板，不打断登录
 /* —— 卖家同意协议：开店时必须勾选（不能默认勾上），记下版本和时间；协议改版（v 变了）后，进工作室要重新确认，确认前不能上架新商品 —— */
 const AGREE_DOCS = ['seller', 'license'];
