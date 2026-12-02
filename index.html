@@ -13181,6 +13181,10 @@ function orderAttempt(pr,body){ const signature = JSON.stringify([ME,pr.id,body.
   render(); if (API.on()){ void dmRestore(); liveBoot(); } msgBadge(); setTimeout(navInk, 300); (window.requestIdleCallback || setTimeout)(loadHarmonySC);
   // 缓存加速（Service Worker，见 sw.js）：页面加载完再注册，不和首屏抢资源
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) addEventListener('load', () => setTimeout(() => navigator.serviceWorker.register('sw.js').catch(() => {}), 1500));
+  /* 网速慢时 sw.js 先给缓存的旧页面、后台下完新页面再通知这里：提示刷新，不自动刷（可能有没发出的草稿） */
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type !== 'ctrlz-updated' || $('.toast .t-upd')) return;
+    const el = toast('网站有新版本', 'blue', 'check', {ms:20000}), b = document.createElement('button'); b.type = 'button'; b.className = 't-undo t-upd'; b.textContent = '刷新';
+    b.addEventListener('click', () => location.reload(), {once:true}); el.appendChild(b); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { coverFontDrop(); if (!CUR.post) rerender(); });
 })();
 </script>

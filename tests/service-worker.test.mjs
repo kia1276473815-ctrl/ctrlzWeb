@@ -5,20 +5,20 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 const source=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 function worker({online=true,fetchImpl=async()=>new Response('network'),cached=true,keys=['ctrlz-static-v4']}={}){
-  const origin='http://127.0.0.1:8789',listeners=new Map(),cache=new Map(),timers=[],cleared=[],puts=[],precache=[],matched=[],deleted=[];
+  const origin='http://127.0.0.1:8789',listeners=new Map(),cache=new Map(),timers=[],cleared=[],puts=[],precache=[],matched=[],deleted=[],posted=[];
   const key=k=>new URL(typeof k==='string'?k:k.url,origin+'/').href;
   if(cached){cache.set(key('./'),new Response('cached-html'));cache.set(key('/scripts/audio-cache.js'),new Response('cached-script'));}
   const ca={match:async k=>{const response=cache.get(key(k))?.clone();matched.push(response);return response;},put:async(k,r)=>{puts.push(key(k));cache.set(key(k),r);},addAll:async xs=>precache.push(...xs),
     keys:async k=>[...cache.keys()].filter(u=>u.split('?')[0]===key(k).split('?')[0]).map(url=>({url})),delete:async k=>cache.delete(key(k))};
   class Request{constructor(url,init={}){this.url=url;this.cache=init.cache;}}
   const opened=[],ctx=vm.createContext({URL,Headers,Response,Request,AbortController,console,location:{origin},
-    self:{navigator:{onLine:online},addEventListener:(kind,fn)=>listeners.set(kind,fn),skipWaiting:async()=>{},clients:{claim:async()=>{}}},
+    self:{navigator:{onLine:online},addEventListener:(kind,fn)=>listeners.set(kind,fn),skipWaiting:async()=>{},clients:{claim:async()=>{},matchAll:async()=>[{postMessage:m=>posted.push(m)}]}},
     caches:{open:async name=>{opened.push(name);return ca;},keys:async()=>keys,delete:async name=>{deleted.push(name);return true;}},fetch:fetchImpl,
     setTimeout:(fn,ms)=>{const id={fn,ms};timers.push(id);return id;},clearTimeout:id=>cleared.push(id)});
   vm.runInContext(source,ctx);
   const dispatch=(path,options={})=>{let response;const waits=[],request={url:origin+path,method:'GET',mode:'cors',...options};
     listeners.get('fetch')({request,respondWith:value=>response=value,waitUntil:value=>waits.push(value)});return {response,waits};};
-  return {dispatch,listeners,cache,key,timers,cleared,puts,precache,matched,deleted,opened};
+  return {dispatch,listeners,cache,key,timers,cleared,puts,precache,matched,deleted,opened,posted};
 }
 const tick=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 
@@ -41,16 +41,25 @@ test('交流样式离线直接从版本缓存读取，不发网络请求',async(
   assert.equal(await(await w.dispatch('/scripts/communication.css?v=20261111-r10').response).text(),'.comm-picker{}');assert.equal(requests,0);
 });
 
-test('联网但请求挂起时四秒取消并回缓存，完成后清理计时器',async()=>{
+test('联网但请求挂起时四秒先回缓存，后台继续下载到两分钟才取消，完成后清理计时器',async()=>{
   let aborted=false;const w=worker({fetchImpl:(request,{signal})=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>{aborted=true;reject(Error('aborted'));}))});
-  const {response}=w.dispatch('/',{mode:'navigate'});await tick();assert.equal(w.timers.length,1);assert.equal(w.timers[0].ms,4000);
-  w.timers[0].fn();assert.equal(await(await response).text(),'cached-html');assert.equal(aborted,true);assert.deepEqual(w.cleared,w.timers);
+  const {response,waits}=w.dispatch('/',{mode:'navigate'});await tick();assert.equal(w.timers.length,2);assert.equal(w.timers[0].ms,4000);assert.equal(w.timers[1].ms,120000);
+  w.timers[0].fn();assert.equal(await(await response).text(),'cached-html');assert.equal(aborted,false);
+  w.timers[1].fn();await Promise.all(waits);assert.equal(aborted,true);assert.equal(w.cleared.length,w.timers.length);assert.ok(w.timers.every(t=>w.cleared.includes(t)));assert.equal(w.posted.length,0);
+});
+
+test('慢网络：四秒先给旧页面，后台下完新首页后存进缓存并通知页面刷新',async()=>{
+  let finish;const w=worker({fetchImpl:()=>new Promise(resolve=>{finish=resolve;})});
+  const {response,waits}=w.dispatch('/',{mode:'navigate'});await tick();
+  w.timers[0].fn();assert.equal(await(await response).text(),'cached-html');
+  finish(new Response('new-html'));await tick();await Promise.all(waits);await Promise.all(waits);await tick();
+  assert.equal(await w.cache.get(w.key('./')).text(),'new-html');assert.equal(JSON.stringify(w.posted),'[{"type":"ctrlz-updated"}]');
 });
 
 test('联网成功采用新页面并更新统一主页缓存，未命中离线缓存时返回网络错误',async()=>{
   const w=worker(),e=w.dispatch('/?api=self',{mode:'navigate'}),response=await e.response;
   assert.equal(await response.text(),'network');await Promise.all(e.waits);assert.deepEqual(w.puts,[w.key('./')]);assert.equal(await w.cache.get(w.key('./')).text(),'network');
-  assert.deepEqual(w.cleared,w.timers);
+  assert.equal(w.cleared.length,w.timers.length);assert.ok(w.timers.every(t=>w.cleared.includes(t)));
   const missing=worker({online:false,cached:false});assert.equal((await missing.dispatch('/',{mode:'navigate'}).response).type,'error');
 });
 

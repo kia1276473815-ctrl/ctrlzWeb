@@ -4,7 +4,7 @@
    - 字体和 vendor 放在独立的缓存里，升 V 时不用整批重下
    - 中文字体分片由页面自己存进 ctrlz-font-sc-v1，这里直接放行，不重复占空间
    更新 vendor 里的文件时请改文件名（例如加版本号），否则老用户会先用到一次旧缓存；顺手把 ASSETS 升一级，老文件才会被清掉 */
-const V = 'ctrlz-static-v25', ASSETS = 'ctrlz-assets-v1';
+const V = 'ctrlz-static-v26', ASSETS = 'ctrlz-assets-v1';
 const STATIC = /\/(fonts|icons|vendor)\/|\.(woff2|ttf|png|jpg|svg|webmanifest)$/, ASSET = /\/(fonts|vendor)\//;
 const PRECACHE = ["./","./scripts/communication.js?v=20261111-r10","./scripts/communication.css?v=20261111-r10","./scripts/audio-cache.js?v=20261011","./scripts/dm-outbox.js","./scripts/harmony-loader.js?v=20261012","./scripts/native-video-v1.js?v=20261110-1","./scripts/views-admin-v1.js?v=20261202-ft","./scripts/views-payments-v1.js?v=20261111-2","./scripts/views-audio-v1.js?v=20261030-sec","./scripts/docs-v1.js?v=20261110-oauth","./scripts/oauth-v1.js?v=20261110-1","./vendor/qrcodegen.js"];
 function cachedResponse(res){
@@ -27,13 +27,25 @@ async function saveFresh(ca,key,res){
   // 预缓存的条目不删：被新 SW 接管的旧标签页还会按旧 ?v= 请求，不能把新版本挤掉（否则离线时脚本打不开）；旧条目随 V 一起清
   for (const old of await ca.keys(key,{ignoreSearch:true})) if (old.url !== key.url && !PRECACHE.some(u => old.url.endsWith(u.slice(1)))) await ca.delete(old);
 }
+/* 有缓存时最多等 4 秒就先给缓存，但下载不取消，后台继续最多 BG_MS：
+   首页压缩后约 500KB，慢网络（实测境外访问约 20KB/s）4 秒下不完，以前到点就取消 → 新页面永远存不进来，手机一直停在旧版本。
+   现在后台下完就存好，首页还会通知打开的页面「有新版本」；真正挂死的请求到 BG_MS 才取消 */
+const QUICK_MS = 4000, BG_MS = 120000;
+const tellUpdated = () => self.clients.matchAll({type:'window'}).then(ws => ws.forEach(w => w.postMessage({type:'ctrlz-updated'}))).catch(() => {});
 async function networkFirst(e,key){
   const ca = await caches.open(V), hit = await ca.match(key);
   if (!self.navigator.onLine) return cachedResponse(hit);
-  const controller = new AbortController(), timer = hit ? setTimeout(() => controller.abort(),4000) : null;
-  try { const res = await fetch(e.request,{signal:controller.signal}); if (res.ok && !sameFile(hit,res)) e.waitUntil(saveFresh(ca,key,cachedResponse(res.clone())).catch(() => {})); return res; }
-  catch(err){ return cachedResponse(hit); }
-  finally { if (timer !== null) clearTimeout(timer); }
+  const controller = new AbortController(); let late = false;
+  const net = fetch(e.request,{signal:controller.signal}).then(res => {
+    if (res.ok && !sameFile(hit,res)) e.waitUntil(saveFresh(ca,key,cachedResponse(res.clone())).then(() => { if (late && key === './') return tellUpdated(); }).catch(() => {}));
+    return res; });
+  if (!hit) { try { return await net; } catch(err){ return cachedResponse(hit); } }
+  let quick; const timeout = new Promise(r => { quick = setTimeout(() => r(null),QUICK_MS); });
+  const deadline = setTimeout(() => controller.abort(),BG_MS);
+  e.waitUntil(net.catch(() => {}).then(() => clearTimeout(deadline)));
+  const res = await Promise.race([net.catch(() => null),timeout]); clearTimeout(quick);
+  if (res) return res;
+  late = true; return cachedResponse(hit);
 }
 
 // 首页须读取当前版本，避免旧HTTP缓存把旧脚本引用带进新离线缓存；带版本号的脚本继续复用HTTP缓存。
