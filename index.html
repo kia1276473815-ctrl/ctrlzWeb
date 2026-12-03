@@ -5408,7 +5408,7 @@ function drawTpl(g, w, h, look, t, L){
 let CLEAN = [], MOUNTS = [], PCLEAN = [];
 const onMount = f => MOUNTS.push(f), onClean = f => CLEAN.push(f);
 /* 路由代码使用原生经典脚本，保留共享状态和无构建部署；失败可重试。 */
-const BUNDLES = {admin:{src:'scripts/views-admin-v1.js?v=20261202-ft'},finance:{src:'scripts/views-payments-v1.js?v=20261111-2'},audio:{src:'scripts/views-audio-v1.js?v=20261030-sec'},docs:{src:'scripts/docs-v1.js?v=20261203-cl'}};
+const BUNDLES = {admin:{src:'scripts/views-admin-v1.js?v=20261202-ft'},finance:{src:'scripts/views-payments-v1.js?v=20261111-2'},audio:{src:'scripts/views-audio-v1.js?v=20261030-sec'},docs:{src:'scripts/docs-v1.js?v=20261203-psb'}};
 let liveRefreshFrame = 0;
 function scheduleLiveRefresh(){ if (liveRefreshFrame) return; liveRefreshFrame = requestAnimationFrame(() => { liveRefreshFrame = 0; rerender(); }); }
 function loadBundle(name){ const state = BUNDLES[name]; if (state.ready) return Promise.resolve(); if (state.task) return state.task;
@@ -8198,7 +8198,7 @@ const coName = () => ADM.site.co || '【公司全称】';
 /* 页脚三行（支付 / 备案审核要求页脚能看到）：首页 · 关于我们 · 商家入驻流程 + 协议 / 公司地址 · 联系电话 / © 年份 公司全称 · ICP · 公安备案。后台没填的项不显示 */
 function footLegal(){ const el = $('#ftLegal'); if (!el) return; const s = ADM.site, rec = ((s.psb || '').match(/\d{6,}/) || [''])[0];
   const nav = [['#home', '首页'], ['#doc-about', '关于我们'], ['#doc-join', '商家入驻流程']].map(([h, l]) => `<a href="${h}">${l}</a>`).join('');
-  const docs = [['terms', '用户协议'], ['privacy', '隐私政策'], ['rules', '社区规范'], ['license', '素材使用许可'], ['seller', '卖家协议'], ['copyright', '版权投诉']].map(([k, l]) => `<a href="#doc-${k}">${l}</a>`).join('');
+  const docs = [['terms', '用户协议'], ['privacy', '隐私政策'], ['rules', '社区规范'], ['license', '素材使用许可'], ['seller', '卖家协议'], ['complaints', '投诉举报'], ['copyright', '版权投诉']].map(([k, l]) => `<a href="#doc-${k}">${l}</a>`).join('');
   const tel = s.tel ? `联系电话：<a href="tel:${esc(s.tel.replace(/[^\d+]/g, ''))}">${esc(s.tel)}</a>` : '';
   const contact = [s.addr ? `公司地址：${esc(s.addr)}` : '', tel, s.mail ? `客服邮箱：<a href="mailto:${esc(s.mail)}">${esc(s.mail)}</a>` : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('');
   const own = [s.co ? `© ${new Date().getFullYear()} 版权所有 · ${esc(s.co)}` : '',
@@ -8232,6 +8232,22 @@ Object.assign(DOCS, {
       ['CTRL Z 是什么', ['CTRL Z 是一个面向音乐、声音和视觉创作者的社区和数字资源商城。创作者可以在这里发布作品、交流心得，也可以开店出售自己制作的数字资源，比如采样和鼓组、合成器预设、TouchDesigner 工程与组件、视觉素材、Max / Pd 补丁。']],
       ['运营主体', [`CTRL Z 由 ${coName()} 运营。平台为买卖双方提供信息发布、交易撮合和技术服务，商城里的商品由入驻的创作者提供，每件商品上架前都经过平台审核。`]],
       ['联系我们', [S.addr && `公司地址：${S.addr}`, S.tel && `联系电话：${S.tel}`, S.mail && `客服邮箱：${S.mail}`, '登录后也可以在私信里给「CTRL Z 官方」留言。'].filter(Boolean)]]; }},
+  complaints:{t:'投诉举报', info:true, get s(){ const { tel, mail } = ADM.site;
+    return [
+      ['怎么提交', [
+        '在帖子、评论或私信的菜单中选择「举报」，可关联对应内容。提交时请说明原因，并提供链接、账号名或发生时间。',
+        '遇到网络暴力、欺凌、骚扰、违法有害信息或账号安全问题，也可以使用本页的提交入口。',
+        tel && `联系电话：${tel}`,
+        mail && `客服邮箱：${mail}`,
+      ].filter(Boolean)],
+      ['受理和处置', [
+        '平台收到后核对内容与证据，对正在扩散的有害信息和涉未成年人举报优先处理。',
+        '核实后按社区规范采取下架、限制账号功能等措施，并保存处置记录。通过站内账号提交的，可以在「CTRL Z 官方」查看回复。',
+        '未登录提交后可记下受理编号，并通过平台公布的联系方式查询。',
+      ]],
+      ['补充材料或申诉', ['提供原受理编号和新增证据。收到站内处置通知的，可通过通知里的申诉入口提交。']],
+    ]; },
+    get foot(){ return API.on() ? '<button type="button" class="pill" data-act="fb-open" data-kind="complaint">提交投诉举报</button>' : ''; }},
   join:{t:'商家入驻流程', info:true, get s(){ return [
     ['谁可以入驻', ['年满 18 周岁、能完成实名认证的创作者都可以申请。平台只做原创数字资源交易：你上架的东西必须是你自己做的，或者你有权再授权给别人。']],
     ['第 1 步 · 申请入驻', ['登录后进入「我」页面的店铺页签，点「上架作品」；还没有邀请码就点「申请入驻」，填写真实姓名、身份证号、手机号、想卖的分类和作品链接（B 站、小红书、个人主页等都可以）。']],
@@ -12894,18 +12910,22 @@ const PV = new Set();
 const fbDevice = () => `${uaName()} · ${screen.width}×${screen.height} · ${navigator.userAgent}`.slice(0, 300);
 wrapAct('me-menu', (orig, b, e) => { orig(b, e);
   $('#layer .drw-thm')?.insertAdjacentHTML('beforebegin', `<button class="drw-sw" data-act="fb-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8.5v3M12 14h.01"/></svg>反馈问题</button>`); });
-ACTIONS['fb-open'] = () => { closeSheet();
-  sheet(`<h3>反馈问题</h3><p class="mut" style="font-size:13.5px;margin-top:-6px;line-height:1.6">遇到 bug、哪里不好用、想要什么功能都可以写。会自动附上：设备和浏览器（${esc(uaName())}）、当前页面。</p>
-    <textarea class="inp" id="fbT" rows="5" maxlength="2000" placeholder="比如：在商品页点「下载」没反应"></textarea>
+ACTIONS['fb-open'] = b => { closeSheet();
+  const complaint = b?.dataset.kind === 'complaint';
+  sheet(`<h3>${complaint ? '提交投诉举报' : '反馈问题'}</h3><p class="mut" style="font-size:13.5px;margin-top:-6px;line-height:1.6">${complaint ? '请说明对象、原因、发生时间和可帮助定位内容的链接。请勿填写密码或验证码。' : '遇到 bug、哪里不好用、想要什么功能都可以写。'}会自动附上设备、浏览器（${esc(uaName())}）和当前页面。</p>
+    <textarea class="inp" id="fbT" rows="5" maxlength="2000" placeholder="${complaint ? '说明你遇到的问题' : '比如：在商品页点「下载」没反应'}"></textarea>
     ${liveUser() ? '<label class="ad-lab" for="fbF">截图（可选）</label><input type="file" id="fbF" accept="image/png,image/jpeg,image/webp" class="inp" style="padding-top:11px">' : '<p class="mut2" style="font-size:12.5px;margin:0">登录后可以附截图</p>'}
-    <button class="pill lg" data-act="fb-go">发送</button>`, d => setTimeout(() => $('#fbT', d)?.focus(), 80)); };
+    <button class="pill lg" data-act="fb-go" data-kind="${complaint ? 'complaint' : 'feedback'}">发送</button>`, d => setTimeout(() => $('#fbT', d)?.focus(), 80)); };
 ACTIONS['fb-go'] = async b => { const t = $('#fbT').value.trim(), f = $('#fbF')?.files?.[0];
   if (t.length < 4){ fxPop($('#fbT'), 'fx-shake', 300); toast('多写几个字说明问题', 'orange', 'x'); return; }
   if (f && f.size > 10*1024*1024){ toast('截图太大了（最大 10MB）', 'orange', 'x'); return; }
+  const complaint = b.dataset.kind === 'complaint', signedIn = !!liveUser();
   b.disabled = true; b.textContent = '发送中…';
   try { const up = f ? await liveUpload(f, 'feedback_image') : null;
-    await API.req('POST', '/feedback', {text:t, page:(location.hash || '#home').slice(0, 300), device:fbDevice(), ...(up ? {uploadId:up.id} : {})});
-    closeSheet(); toast('收到了，谢谢你！处理后会在「CTRL Z 官方」里回复', 'green', 'check'); }
+    const receipt = await API.req('POST', '/feedback', {text:t, page:complaint ? '#doc-complaints' : (location.hash || '#home').slice(0, 300), device:fbDevice(), ...(up ? {uploadId:up.id} : {})});
+    closeSheet();
+    if (complaint) sheet(`<h3>已收到投诉举报</h3><p>受理编号 <b>${esc(receipt.id)}</b></p><p class="mut">${signedIn ? '请留意「CTRL Z 官方」的回复。' : '请保留这个编号，以便后续联系平台查询。'}</p>`);
+    else toast(signedIn ? '收到了，谢谢你！处理后会在「CTRL Z 官方」里回复' : '反馈已收到，谢谢你！', 'green', 'check'); }
   catch(e){ b.disabled = false; b.textContent = '发送'; apiFail(e); } };
 
 /* 网页报错自动上报（每次打开最多报 10 个，同一个只报一次；接口自己的错误不报） */
@@ -12921,10 +12941,32 @@ ADMV.feedback = () => { if (!API.on()) return adH('反馈与报错', '连上后�
   const v = UI.adf?.fb || 'open';
   if (!LADM.feedback || LADM.fbv !== v){ LADM.fbv = v; LADM.feedback = null; ladmGet('feedback', v === 'err' ? '/admin/client-errors' : '/admin/feedback?view=' + v, r => r.items); return ladmWait('反馈与报错', '读取中'); }
   const seg = adSeg('fb', [['open', '待处理'], ['all', '全部反馈'], ['err', '网页报错']], v);
+  const byId = '<button type="button" class="pill sm lt" data-act="fb-lookup">按受理编号查询</button>';
   if (v === 'err') return `${adH('反馈与报错', '网页上的报错自动上报，同一个错误合并计数，保留最近 30 天', seg)}<div class="ad-list">${LADM.feedback.map(x => `<div class="ad-row"><div class="ad-rm"><b>${esc(x.msg)} <span class="tag k">${x.n} 次</span></b><span class="mut">${esc(x.page || '—')} · ${esc(x.device.slice(0, 90))}</span><span class="mut2">最近 ${fmtDT(+new Date(x.lastAt))} · 第一次 ${fmtDT(+new Date(x.firstAt))}</span>${x.stack ? `<details class="ad-dt"><summary>调用栈</summary><pre class="fb-st">${esc(x.stack)}</pre></details>` : ''}</div></div>`).join('') || adEmpty('ALL CLEAR', '最近没有报错')}</div>`;
-  return `${adH('反馈与报错', '用户在菜单「反馈问题」里发来的；处理后登录的用户会收到回复', seg)}<div class="ad-list">${LADM.feedback.map(f => { if (f.user) apiUser(f.user);
-    return `<div class="ad-row ${f.status === 'open' ? '' : 'dim'}"><div class="ad-rm"><b>${esc(f.text)}</b><span class="mut">${f.user ? esc(f.user.name) : '没登录的用户'} · 页面 ${esc(f.page || '—')} · ${fmtDT(+new Date(f.createdAt))}</span><span class="mut2">${esc(f.device.slice(0, 120))}</span>${f.shot ? `<a href="${esc(f.shot)}" target="_blank" rel="noopener"><img class="fb-shot" src="${esc(f.shot)}" alt="截图"></a>` : ''}${f.status !== 'open' ? `<span class="mut2">已处理 · ${esc(f.handledBy || '')}${f.note ? ' · ' + esc(f.note) : ''}</span>` : ''}</div>
+  return `${adH('反馈与报错', '用户提交的反馈和投诉举报，处理后登录的用户会收到回复', seg + byId)}<div class="ad-list">${LADM.feedback.map(f => { if (f.user) apiUser(f.user);
+    return `<div class="ad-row ${f.status === 'open' ? '' : 'dim'}"><div class="ad-rm"><b>${esc(f.text)}</b><span class="mut">${f.user ? esc(f.user.name) : '没登录的用户'} · 页面 ${esc(f.page || '—')} · ${fmtDT(+new Date(f.createdAt))} · ${esc(f.id)}</span><span class="mut2">${esc(f.device.slice(0, 120))}</span>${f.shot ? `<a href="${esc(f.shot)}" target="_blank" rel="noopener"><img class="fb-shot" src="${esc(f.shot)}" alt="截图"></a>` : ''}${f.status !== 'open' ? `<span class="mut2">已处理 · ${esc(f.handledBy || '')}${f.note ? ' · ' + esc(f.note) : ''}</span>` : ''}</div>
       <div class="ad-ra">${f.status === 'open' ? `<button class="pill sm" data-act="fb-done" data-id="${esc(f.id)}">已处理</button>` : ''}</div></div>`; }).join('') || adEmpty('ALL CLEAR', '没有待处理的反馈')}</div>`; };
+ACTIONS['fb-lookup'] = () => { if (!admGuard('feedback')) return;
+  sheet(`<h3>按受理编号查询</h3><label class="ad-lab" for="fbRef">受理编号</label>
+    <input class="inp" id="fbRef" type="text" maxlength="22" placeholder="fb_…" autocapitalize="off" spellcheck="false">
+    <button class="pill" data-act="fb-lookup-go">查询</button>`); };
+ACTIONS['fb-lookup-go'] = async b => {
+  if (b.disabled || !admGuard('feedback')) return;
+  const id = $('#fbRef').value.trim();
+  if (!/^fb_[0-9a-z]{19}$/.test(id)){ toast('请输入完整的受理编号', 'orange', 'x'); return; }
+  b.disabled = true;
+  try {
+    const result = await STAFF.req('GET', '/admin/feedback?id=' + encodeURIComponent(id));
+    if (!b.isConnected || !admGuard('feedback')) return;
+    const item = result.items[0];
+    if (!item){ toast('没有找到该编号', 'orange', 'x'); return; }
+    sheet(`<h3>${item.page === '#doc-complaints' ? '投诉举报' : '用户反馈'}</h3>
+      <p class="mut">受理编号 ${esc(item.id)} · ${item.status === 'open' ? '待处理' : '已处理'}</p>
+      <p>${esc(item.text)}</p>${item.note ? '<p class="mut">处理说明：' + esc(item.note) + '</p>' : ''}
+      ${item.status === 'open' ? '<button class="pill" data-act="fb-done" data-id="' + esc(item.id) + '">已处理</button>' : ''}`);
+  } catch(e){ if (b.isConnected) apiFail(e); }
+  finally { if (b.isConnected) b.disabled = false; }
+};
 ACTIONS['fb-done'] = b => { if (!admGuard('feedback')) return;
   sheet(`<h3>反馈已处理</h3><p class="mut" style="font-size:13.5px;margin-top:-6px">写一句回复（可选），登录的用户会在「CTRL Z 官方」里收到。</p><textarea class="inp" id="fbN" placeholder="例如：已经修好了，刷新一下就行"></textarea><button class="pill lg" data-act="fb-dgo" data-id="${esc(b.dataset.id)}">确认</button>`); };
 ACTIONS['fb-dgo'] = async b => { if (b.disabled) return; b.disabled = true; const id = b.dataset.id, note = $('#fbN').value.trim();
