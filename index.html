@@ -7222,14 +7222,18 @@ ACTIONS['up-submit'] = () => { if (!canSpeak()) return;
   admSave(); UI.up.file = false; toast('已提交，审核通过后自动上架', 'yellow'); navUp('seller-products'); };
 document.addEventListener('input', e => { const k = e.target.dataset?.up; if (!k) return; UI.up[k] = k === 'price' ? (parseFloat(e.target.value) || 0) : e.target.value; const m = {title:'pv-t', en:'pv-en'}; if (m[k]) $('#' + m[k]).textContent = e.target.value; if (k === 'price'){ $('#pv-p').textContent = '¥' + UI.up.price; $('#up-est').textContent = `每单到手约 ¥${(UI.up.price*(1 - PLAT - .01)).toFixed(2)}（扣 ${PLAT*100}% 平台费和支付手续费）`; } });
 
+/* 只许公司账号开店（2026-12-04 用户定，EDI 备案和分账平台办好前）：后端 /me/seller 说 canOpen=false 时，开店入口不再要邀请码，只说暂不开放 */
+const shopClosed = () => API.on() && !STATE.seller && LSHOP.seller?.canOpen === false;
+const SHOP_CLOSED_MSG = '目前只开放 CTRL Z 官方账号开店。个人开店要等相关资质办好后开放。';
 function onboarding(){
+  if (shopClosed()) return `<div class="wrap"><div class="ph"><h1 class="x">开店<span class="s">暂不开放</span></h1></div><div style="max-width:640px"><p style="font-size:clamp(17px,2vw,20px);line-height:1.55">${SHOP_CLOSED_MSG}</p><a class="pill" href="#shop" style="margin-top:18px">去商城看看</a></div></div>`;
   return `<div class="wrap"><div class="ph"><h1 class="x">开店<span class="s">by invite</span></h1></div>
   <div style="max-width:640px"><p style="font-size:clamp(17px,2vw,20px);line-height:1.55;margin-bottom:20px">现在只要有邀请码，任何人都可以开店卖自己的作品。</p>
     ${inviteForm('seller-upload')}
     <div class="kpis k3" style="margin-top:28px"><div class="kpi cc c-pink grain"><b style="position:relative;z-index:2">${PLAT*100}%</b><span class="d" style="color:var(--on);position:relative;z-index:2">平台只收这么多</span></div><div class="kpi cc c-blue grain"><b style="position:relative;z-index:2;color:var(--paper)">月结</b><span class="d" style="color:var(--paper);position:relative;z-index:2">每月结算一次</span></div><div class="kpi cc c-yellow grain"><b style="position:relative;z-index:2">0.6–1%</b><span class="d" style="color:var(--on);position:relative;z-index:2">支付手续费由卖家承担</span></div></div></div></div>`;
 }
 const inviteForm = next => `<form class="invf" data-next="${next}" onsubmit="return false"><input class="inp x" id="inv" value="${API.on() ? '' : 'CTRLZ-T4V-01M'}" placeholder="CTRLZ-XXX-XXX" aria-label="邀请码" autocapitalize="characters" spellcheck="false"><button class="pill lg" data-act="inv-check" aria-label="开通">${IC.arrow}</button></form>${agreeBox('invAgree')}`;
-function inviteSheet(next){ sheet(`<h3>上架作品需要邀请码</h3><p class="mut" style="font-size:14px;margin-top:-6px">填一次就好，开通后可以直接上架。</p>${inviteForm(next)}<button class="pill lt" data-act="apply-open" style="align-self:flex-start">没有邀请码？申请入驻</button>`, d => { setTimeout(() => { const i = $('#inv', d); i && i.select(); }, 80); }); }
+function inviteSheet(next){ if (shopClosed()){ sheet(`<h3>开店暂不开放</h3><p class="mut" style="font-size:14px;margin-top:-6px">${SHOP_CLOSED_MSG}</p><button class="pill" data-act="close" style="align-self:flex-start">知道了</button>`); return; } sheet(`<h3>上架作品需要邀请码</h3><p class="mut" style="font-size:14px;margin-top:-6px">填一次就好，开通后可以直接上架。</p>${inviteForm(next)}<button class="pill lt" data-act="apply-open" style="align-self:flex-start">没有邀请码？申请入驻</button>`, d => { setTimeout(() => { const i = $('#inv', d); i && i.select(); }, 80); }); }
 ACTIONS.sell = () => { if (needLogin() || !canSpeak()) return; if (STATE.role === 'admin'){ toast('管理员身份不能开店', 'orange', 'x'); return; } closeSheet(); if (STATE.seller){ UI.sellerTab = 'upload'; go('seller-upload'); } else inviteSheet('seller-upload'); };
 ACTIONS['inv-check'] = b => {
   const i = $('#inv'), v = i.value.trim().toUpperCase(), ag = $('#invAgree');
@@ -9643,6 +9647,7 @@ function drawCompose(){
   if (C.mode === 'product'){
     w.innerHTML = STATE.seller
       ? `<div class="cp-prod">${[['sound','采样包作品','采样、合成器预设、Max / Pd 音频补丁','pink','sample'],['visual','视觉作品','视频循环、纹理、TD 工程、Jitter 补丁','orange','visual']].map(([k,t,d,c,g]) => `<button class="cp-pick c-${c}" data-act="cp-prod" data-v="${k}"><span class="g">${GLYPH[g]}</span><b>${t}</b><span>${d}</span>${IC.arrow}</button>`).join('')}</div>`
+      : shopClosed() ? `<div class="cp-inv"><span class="g">${GLYPH.sample}</span><b>开店暂不开放</b><span>${SHOP_CLOSED_MSG}</span></div>`
       : `<div class="cp-inv"><span class="g">${GLYPH.sample}</span><b>开店需要邀请码</b><span>填一次就能一直卖东西，平台只收 ${+(PLAT*100).toFixed(1)}%</span>${inviteForm ? inviteForm('cp') : ''}</div>`;
     return; }
   w.innerHTML = `<input class="inp cp-t" id="cTitle" placeholder="标题（不填就用第一句）" autocomplete="off">

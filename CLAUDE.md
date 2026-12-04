@@ -86,6 +86,7 @@
 ## 合同与卖家声明
 - 协议都在 `DOCS`（`#doc-<key>`）：新增《卖家服务协议》`seller`、《素材使用许可》`license`（卖家 → 买家，标准 / 扩展档位）、《授权书模板》`consent`（人声肖像表演授权书 + 第三方素材速查）。每份有 `v` 版本号和 `sum` 要点（大白话），正文里 `**…**` 渲染成加粗提示（格式条款的提示说明义务）。**改了实质内容就把 `v` 加一**：卖家进工作室会看到 `agreeBar()` 要求重新确认，确认前不能上架
 - 同意记录：`ADM.agree[uid] = {seller:{v, ts}, license:{…}}`（`agreeRec` / `agreeNeed`）；开店（`inv-check`）必须勾选 `#invAgree`，不能默认勾上
+- **只许公司账号开店**（2026-12-04 用户定，EDI 备案和分账平台办好前）：后端 `/me/seller` 返回 `canOpen` / `reason`（`company_only`），`shopClosed()` 为真时开店页（`onboarding`）、开店弹窗（`inviteSheet`）、发布面板商品页都只显示「暂不开放」（`SHOP_CLOSED_MSG`），不出邀请码框。别人的商品后端直接不对外列出、下单报 `company_only_shop`。后端开关 `SHOP_SELLERS` / `SHOP_COMPANY_SELLER_ID`，本机 demo 默认放开
 - 上架第 5 步「来源与授权」：`declStep` / `declErr` / `declSnap` / `declFlags`，数据在 `UI.up.decl`。许可不允许再次销售的第三方素材（CC-NC、CC-ND、只许自用的商业素材）当场拦下；用了 AI 要写明；有人声 / 肖像 / 表演要上传授权书；扩展许可要填价格；最后勾真实性承诺。送审时声明快照进 `REVIEW.decl`，自动生成 ⚠ 提示
 - 付款面板的 `.pay-cf`：付款即确认数字资源下载后不适用七日无理由退货（《消费者权益保护法》第二十五条要求购买时确认），不要删
 - 协议文本是草案，上线前必须律师审定；平台的立场是「技术服务方，不是商品销售者」，责任上限、侵权投诉暂缓结算以涉案金额为限等条款不要改得更激进（显失公平的格式条款会无效）
