@@ -12694,14 +12694,25 @@ ACTIONS['lct-retry']=()=>adminLoadContent(LADM.ctk,!!LADM.content && !!LADM.cont
     if (LADM.ctq !== adminContentQuery(k)) void adminLoadContent(k);
     const off = x => x.status === 'taken_down', who = x => x.author || x.seller;
     const rows = LADM.content.filter(x => (f==='all' || f==='off' ? f==='all' || off(x) : ['published','on_sale'].includes(x.status)) && (!q || ((x.title || x.body || '') + who(x).name).toLowerCase().includes(q))).map(x => { apiUser(who(x));
-      const st = off(x) ? stTag(k === 'cmt' ? '已删除' : '已下架', 'orange') : x.status === 'review' || x.status === 'need_info' ? stTag('审核中', 'yellow') : x.status === 'on_sale' || x.status === 'published' ? stTag(k === 'prod' ? '在售' : '在线', 'green') : stTag(x.status, '');
-      const act = !staffCan(k==='prod' ? 'products.review' : 'content.act') ? '' : off(x) ? `<button class="pill sm lt" data-act="lct" data-v="on" data-k="${k}" data-id="${esc(x.id)}">恢复</button>` : (x.status === 'published' || x.status === 'on_sale') ? `<button class="pill sm" data-act="lct" data-v="off" data-k="${k}" data-id="${esc(x.id)}">${k === 'cmt' ? '删除' : '下架'}</button>` : '';
-      return `<tr><td><span class="ad-u">${k === 'cmt' ? uav(x.author.id) : ''}<span><b>${esc(k === 'cmt' ? x.body : x.title)}</b><i>${esc(who(x).name)}${k === 'cmt' ? ` · 在「${esc(x.postTitle)}」` : k === 'prod' ? ' · ' + yuan2(f2y(x.price)) : ''} · ${fmtDay(+new Date(x.createdAt))}</i></span></span></td><td class="r n">${k === 'prod' ? x.salesCount : ''}</td><td>${st}</td><td class="r">${act}</td></tr>`; }).join('');
+      const st = (off(x) ? stTag(k === 'cmt' ? '已删除' : '已下架', 'orange') : x.status === 'review' || x.status === 'need_info' ? stTag('审核中', 'yellow') : x.status === 'on_sale' || x.status === 'published' ? stTag(k === 'prod' ? '在售' : '在线', 'green') : stTag(x.status, ''))+(k === 'prod' && x.delivery === 'unverified' ? ' '+stTag('文件待核验', 'yellow') : '');
+      const act = (!staffCan(k==='prod' ? 'products.review' : 'content.act') ? '' : off(x) ? `<button class="pill sm lt" data-act="lct" data-v="on" data-k="${k}" data-id="${esc(x.id)}">恢复</button>` : (x.status === 'published' || x.status === 'on_sale') ? `<button class="pill sm" data-act="lct" data-v="off" data-k="${k}" data-id="${esc(x.id)}">${k === 'cmt' ? '删除' : '下架'}</button>` : '');
+      // 待核验时「核验文件」排在前面并用醒目色；两个按钮放进可换行的一组，窄屏不撑出横向滚动
+      const bf = k === 'prod' && x.delivery === 'unverified' && staffCan('products.review') ? `<button class="pill sm pk" data-act="lct-bf" data-id="${esc(x.id)}" ${BACKFILL_BUSY.has(STAFF.epoch+'|'+x.id) ? 'disabled aria-busy="true">核验中…' : '>核验文件'}</button>` : '';
+      return `<tr><td><span class="ad-u">${k === 'cmt' ? uav(x.author.id) : ''}<span><b>${esc(k === 'cmt' ? x.body : x.title)}</b><i>${esc(who(x).name)}${k === 'cmt' ? ` · 在「${esc(x.postTitle)}」` : k === 'prod' ? ' · ' + yuan2(f2y(x.price)) : ''} · ${fmtDay(+new Date(x.createdAt))}</i></span></span></td><td class="r n">${k === 'prod' ? x.salesCount : ''}</td><td>${st}</td><td class="r">${bf ? `<span class="ad-acts" style="justify-content:flex-end">${bf}${act}</span>` : act}</td></tr>`; }).join('');
     return `${adH('内容', '已发布的内容；下架后用户端立刻看不到，可以恢复。作者会收到通知', adQ('content', '搜标题、内容或作者'))}
+    ${k === 'prod' && LADM.content.some(x => x.delivery === 'unverified') ? `<p class="mut" role="status" style="margin-top:10px">有 ${LADM.content.filter(x => x.delivery === 'unverified').length} 个已发布商品的交付文件还没核验，买家暂时下载不了、也不能新买。逐个点「核验文件」，会读一遍文件并固定当前版本。</p>` : ''}
     <div class="ad-bar2">${adSeg('ct',tabs,k)}${adSeg('cs', [['all', '全部'], ['on', '在线'], ['off', '已下架']], f)}</div>
     <div class="box" style="margin-top:12px"><div class="tw"><table class="t"><thead><tr><th>内容</th><th class="r">${k === 'prod' ? '销量' : ''}</th><th>状态</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="4" class="mut">${LADM.busy.content ? '正在读取…' : '没找到'}</td></tr>`}</tbody></table></div></div>
     ${LADM.errors.content ? `<p class="mut" role="status">${esc(LADM.errors.content)} <button class="pill sm lt" data-act="lct-retry">重试</button></p>` : LADM.contentNext ? `<button class="pill lt lg" data-act="lct-more" ${LADM.busy.content ? 'disabled aria-busy="true"' : ''}>${LADM.busy.content ? '读取中…' : '加载更多内容'}</button>` : ''}`; }; }
 const CONTENT_WRITES=new Set();
+/* 已发布商品的交付文件核验（回填）：读一遍当前文件、算摘要、固定对象版本，之后已购用户才能下载、新订单才能下单 */
+const BACKFILL_BUSY=new Set();
+ACTIONS['lct-bf'] = async b => { if (!admGuard('content') || !staffCan('products.review')) return; const id=b.dataset.id,key=STAFF.epoch+'|'+id,current=staffSession();
+  if(BACKFILL_BUSY.has(key))return;BACKFILL_BUSY.add(key);b.disabled=true;b.textContent='核验中…';
+  try{ await STAFF.req('POST', `/admin/products/${encodeURIComponent(id)}/delivery/backfill`); if(!current())return;
+    const row=LADM.content?.find(x=>x.id===id);if(row)row.delivery='verified';toast('文件已核验，买家可以下载了','green','check');
+  }catch(e){if(current() && e.code!=='cancel')apiFail(e);}
+  finally{BACKFILL_BUSY.delete(key);if(current() && CUR.key?.startsWith('admin'))rerender();} };
 ACTIONS.lct = b => { if (!admGuard('content')) return; const {k, v, id} = b.dataset;
   if(!staffCan(k==='prod' ? 'products.review' : 'content.act'))return;const row=LADM.content?.find(x=>x.id===id),current=staffSession(),key=STAFF.epoch+'|'+k+'|'+id;
   const go1 = async reason => { if(!current() || CONTENT_WRITES.has(key))return false;CONTENT_WRITES.add(key);b.disabled=true;try {
