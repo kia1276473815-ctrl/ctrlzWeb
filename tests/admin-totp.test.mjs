@@ -22,7 +22,7 @@ function form({adminTotp=false, hasPassword=true, responses=[]}={}) {
     return next || result;
   };
   const ctx=vm.createContext({
-    ACTIONS:{}, ME:'fixture-app',AUTH:{},STATE:{role:'user'}, LIVE:{cfg:{adminTotp},staffEmail:'fixture@example.test',me:{hasPassword}},
+    ACTIONS:{}, ME:'fixture-app',AUTH:{},STATE:{role:'user'}, admEntry:()=>true, LIVE:{cfg:{adminTotp,adminEntry:true},staffEmail:'fixture@example.test',me:{hasPassword}},
     API:{base:'https://fixture.test',epoch:1,on:()=>true,tok:appToken,req:request},
     STAFF:{tok:null,req:request,check:async()=>!!ctx.STAFF.tok,set:(token,staff)=>{ctx.STAFF.tok=token;ctx.STAFF.me=staff;}},
     staffSession:()=>()=>true, liveUser:()=>true, ADM_ROLES:{super:['超级管理员']},

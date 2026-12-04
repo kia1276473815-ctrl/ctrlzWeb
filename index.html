@@ -7487,7 +7487,12 @@ ADMV.params = (...args) => lazyView('admin',"params",args);
 /* 操作日志 */
 ADMV.audit = (...args) => lazyView('admin',"audit",args);
 
+/* 普通用户的网页永远不露后台入口：连着后端时只有服务器说「这个来源能进后台」（/config.adminEntry，走 SSH 隧道 / 白名单内）才显示。
+   公网 ctrlzlab.cn 打开 #admin 就是不存在的页面。只是不露入口，真正的拦截在 Nginx 和后端 adminIp。原型演示模式照旧。 */
+function admEntry(){ return API.on() ? LIVE.cfg?.adminEntry === true : true; }
+function admEntryPending(){ return API.on() && LIVE.cfg?.adminEntry == null; }   // 配置还没读到：先不下结论，免得隧道里闪一下 404
 ROUTES.admin = arg => {
+  if (API.on() && !admEntry()) return admEntryPending() ? '<div class="wrap" style="min-height:60vh"></div>' : missing('页面不存在', '链接可能有误', `<a class="pill" href="#home">回首页</a>`);
   if (arg) UI.adminTab = arg;
   if (!admOn() || !admAllowed()) return API.on()
     ? gate('管理', '用后台账号登录：邮箱、密码和动态口令。后台账号和 App 账号分开，由超级管理员创建。', `<button class="pill lg" data-act="adm-login">后台登录</button>`)
@@ -8866,7 +8871,7 @@ Object.assign(ACTIONS, {
     closeSheet(); const r = STATE.role, g = r === 'guest';   // 首页左上角也能打开；未登录时顶部换成登录入口，不显示账号相关项
     $('#layer').innerHTML = `<div class="sov drw-ov" data-ov><nav class="drw" aria-label="更多">${g ? `<div class="drw-u"><button class="pill" data-act="login">登录 / 注册</button></div>` : `<div class="drw-u">${av(ME, 'md')}<b>${esc(USERS[ME].name)}</b></div>
       <a href="#me-edit">${RIC.pen}编辑资料</a><a href="#me-orders">${IC.dl}订单</a><a href="#me-wallet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/></svg>代金券</a><a href="#me-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 00-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 00-2-1.2L14.2 3h-4.4l-.4 2.6a7 7 0 00-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 000 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 002 1.2l.4 2.6h4.4l.4-2.6a7 7 0 002-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>设置</a>
-      ${API.on() && LIVE.staffEmail ? `<button class="drw-sw" data-act="adm-login">${SHIELD}进入后台</button>` : ''}<a href="#seller"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.7 2.7 0 005.33 0 2.7 2.7 0 005.34 0A2.7 2.7 0 0020 9"/><path d="M5 11.5V20h14v-8.5"/><path d="M10 20v-5h4v5"/></svg>工作室</a>`}
+      ${API.on() && LIVE.staffEmail && admEntry() ? `<button class="drw-sw" data-act="adm-login">${SHIELD}进入后台</button>` : ''}<a href="#seller"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.7 2.7 0 005.33 0 2.7 2.7 0 005.34 0A2.7 2.7 0 0020 9"/><path d="M5 11.5V20h14v-8.5"/><path d="M10 20v-5h4v5"/></svg>工作室</a>`}
       <button class="drw-sw" data-act="vislab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M4 12h3l2-5 3 10 2-6 2 3h4"/></svg>可视化实验室</button><button class="drw-sw drw-thm" data-act="theme">${isDark() ? IC.sun : IC.moon}${isDark() ? '浅色模式' : '深色模式'}</button>${g ? '' : `<button class="drw-sw" data-act="switch-acc">${IC.user}切换账号</button><button class="drw-out" data-act="logout">${IC.back}退出登录</button>`}
       ${protoOn() ? `<div class="drw-f"><span class="lab">原型 · 切换身份（演示模式）</span><div class="roles">${Object.entries(ROLE_NAME).map(([k, l]) => `<button class="${r === k ? 'on' : ''}" data-act="role" data-v="${k}">${l}</button>`).join('')}</div>${STATE.seller ? '<button class="more" data-act="unseller">撤回卖家资格</button>' : ''}</div>` : ''}</nav></div>`;
   }
@@ -10175,7 +10180,7 @@ API.credentialReset = () => {
   clearTimeout(CREDENTIALS.rcTimer); CREDENTIALS.rcTimer = 0; AUTH.rc = AUTH.rcT = AUTH.rcOwner = AUTH.rcUser = null;
   if ($('#layer [data-credential-secret]')) closeSheet({instant:true});
 };
-function admLoginSheet(){ const pre = STATE.role === 'user' ? LIVE.staffEmail || '' : '';   // 关联了后台账号的 App 用户：邮箱帮他填好
+function admLoginSheet(){ if (API.on() && !admEntry()) return; const pre = STATE.role === 'user' ? LIVE.staffEmail || '' : '';   // 关联了后台账号的 App 用户：邮箱帮他填好
   sheet(`<h3>后台登录</h3><p class="mut" style="font-size:13.5px;margin-top:-6px">后台账号和 App 账号分开，由超级管理员创建。连续输错会被限制 15 分钟。</p>
     <label class="ad-lab" for="alE">邮箱</label><input class="inp" id="alE" type="email" autocomplete="username" value="${esc(pre)}">
     <label class="ad-lab" for="alP">密码</label><input class="inp" id="alP" type="password" autocomplete="current-password">
@@ -11018,10 +11023,10 @@ function resetTrade(){ TRADE.seq++; TRADE.base=API.base; TRADE.status='unknown';
 API.tradeReset=resetTrade;
 LIVE.cfg = {phoneLogin:false, passwordLogin:true, wechatLogin:false, qqLogin:false, oauth:null, requirePhone:true, adminTotp:true,trade:null};
 async function liveCfg(){
-  const base=API.base, seq=++TRADE.seq; TRADE.base=base; TRADE.status='loading'; TRADE.value=null; LIVE.cfg.trade=null; LIVE.cfg.registration='closed';
+  const base=API.base, seq=++TRADE.seq; TRADE.base=base; TRADE.status='loading'; TRADE.value=null; LIVE.cfg.trade=null; LIVE.cfg.registration='closed'; LIVE.cfg.adminEntry=null;
   try { const cfg=await API.req('GET','/config'); if (base !== API.base || seq !== TRADE.seq) return;
-    const trade=normalizeTrade(cfg?.trade); Object.assign(LIVE.cfg,cfg,{trade}); TRADE.value=trade; TRADE.status=trade ? 'ready' : 'invalid';
-  } catch(e){ if (base !== API.base || seq !== TRADE.seq) return; TRADE.status='failed'; }
+    const trade=normalizeTrade(cfg?.trade); Object.assign(LIVE.cfg,cfg,{trade,adminEntry:cfg?.adminEntry === true}); TRADE.value=trade; TRADE.status=trade ? 'ready' : 'invalid';
+  } catch(e){ if (base !== API.base || seq !== TRADE.seq) return; TRADE.status='failed'; LIVE.cfg.adminEntry=false; }
   if (base !== API.base || seq !== TRADE.seq) return;
   if (typeof auRender === 'function' && $('#au')) auRender(false);
   const box=$('#payBox'), pr=box?.dataset?.productId && P(box.dataset.productId); if (pr?.live) box.innerHTML=payBox(pr);
@@ -11343,6 +11348,7 @@ ACTIONS['pw-go'] = async b => { const U = $('#pwU'), O = $('#pwO'), N = $('#pwN'
 /* —— 进后台：关联了后台账号的用户，用自己的密码 —— */
 { const admLogin0 = ACTIONS['adm-login'];
   ACTIONS['adm-login'] = async () => {
+    if (API.on() && !admEntry()) return;   // 公网网页：没有后台入口
     if (!API.on() || !LIVE.staffEmail || STATE.role !== 'user') return admLogin0();
     if (await STAFF.check()){ go('admin'); return; }
     const noPw = !LIVE.me?.hasPassword;

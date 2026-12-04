@@ -51,6 +51,7 @@
 
 ## 管理后台（`#admin-页签`）
 - **谁能进**：连着后端时只能用后台会话进（关联了后台账号的 App 用户用自己的密码 `/admin/auth/via-user`，或后台邮箱 + 密码 + 动态口令 `/admin/auth/login`；令牌放 sessionStorage，见 `STAFF`）；后台账号和 App 账号分开，第一位超级管理员在服务器上 `npm run admin:create -- 邮箱 名字` 创建。没连后端（GitHub Pages 纯原型）时，后台和「原型 · 切换身份」默认都不出现，`?demo=1` 打开演示模式才有（`?demo=0` 关掉，`protoOn()`）。`setRole('admin')` 会被 `admAllowed()` 拦住。**前端拦截只是不露入口，真正的保护在后端**：每个 `/admin` 接口都校验后台会话和权限，后台页面以后接接口时也只能走后端
+- **普通用户的网页不露后台入口**（2026-12-04 用户定）：连着后端时，只有 `/config.adminEntry === true`（请求不带公网 Nginx 的 `X-Ctrlz-Edge` 且来源在 `ADMIN_IP_ALLOWLIST` 内，即 SSH 隧道 `localhost:8787` 或本机联调）才显示后台，判断用 `admEntry()`。公网 ctrlzlab.cn 打开 `#admin` 是「页面不存在」，侧边菜单没有「进入后台」，`adm-login` / `admLoginSheet` 直接不响应；配置还没读到时（`admEntryPending()`）先给空白占位，免得隧道里闪一下 404。后端缺这个字段按 false 处理，所以**前后端要一起发布**。管理员进后台用桌面的「进后台.cmd」（开隧道并打开 `http://localhost:8787/#admin`）
 - 连着后端时 `admMe()` 就是登录的后台账号（角色以后端为准）。已接后端的：「人员与权限」（`ladmStaffView`：列表、加人、改角色、停用）、「用户」（`ladmUsersView`：列表、搜索、超管「新建账号」= 用户名密码 App 账号 + 可选后台权限、「重置密码」）、用户弹窗的警告 / 禁言 / 封禁 / 解除（`us-do` 先调 `/admin/users/{id}/actions`）。数据缓存在 `LADM`，改动后置空重读。其余页签仍是原型数据
 - 新建后台账号的初始密码和动态口令只显示一次（`credSheet`，复制用 `cp-secret`，不要把密码弹在 toast 里）
 - 后台账号可以关联 App 账号（后端 `staff.userId`）：`/me` 返回 `staffEmail` / `staffRole`，存在 `LIVE.staffEmail`，侧边菜单显示「进入后台」→ 再输一次自己的登录密码（`/admin/auth/via-user`）。两种后台登录始终提供动态口令框，是否必填由后端核验；`config.adminTotp=false`也不能绕过已绑定的口令，底下保留「用后台邮箱登录」（`admLoginSheet`）。`403 totp_replayed`清空已消费的码、等待新码重试；`403 credentials_changed`要求重输密码，两者均保留App会话。direct错密码/错码仍兼容`401 unauthorized`，该登录接口的401不清App。
