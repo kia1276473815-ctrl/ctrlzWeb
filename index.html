@@ -2563,6 +2563,9 @@ footer .ft-row>span{overflow-wrap:anywhere}
 .agr-bar > div > span{font-size:13px;color:var(--ink-2)}
 .pay-cf{font-size:12px;text-align:center;line-height:1.6;margin:0}
 .pay-cf a{text-decoration:underline}
+.pay-wx{display:grid;gap:4px;justify-items:start;padding:12px 14px;border-radius:14px;background:var(--yellow-t);color:var(--ink);font-size:13px;line-height:1.6}
+.pay-wx b{font-size:14px}
+.pay-wx .pill{margin-top:4px}
 /* 上架「来源与授权」 */
 .dcl{display:flex;flex-direction:column;gap:16px}
 .dcl-g{display:flex;flex-direction:column;gap:8px}
@@ -6910,7 +6913,7 @@ function payBox(pr){
   if (API.on() && tradeCaps()?.mode === 'live'){
     const channels = paymentChannels();
     if (!channels.some(c => c.channel === PAY_M[UI.pay])) UI.pay = PAY_N[channels[0]?.channel] || '';
-    return `${tradeNotice('paidCheckout')}<div class="pays">${channels.map(c => `<button data-act="paym" data-m="${esc(PAY_N[c.channel])}" class="${UI.pay === PAY_N[c.channel] ? 'on' : ''}">${esc(PAY_N[c.channel])}</button>`).join('')}</div><p class="mut2">当前真实付款暂不支持代金券。</p><div class="sum"><div class="tot"><span>合计</span><b class="num">${yuan2(pr.price)}</b></div></div><button class="pill lg" data-act="do-pay" data-id="${pr.id}" id="payBtn" ${channels.length ? '' : 'disabled'}>${channels.length ? `${payVerb(UI.pay)} ${yuan2(pr.price)}` : '当前设备暂无可用支付方式'}</button>`;
+    return `${tradeNotice('paidCheckout')}<div class="pays">${channels.map(c => `<button data-act="paym" data-m="${esc(PAY_N[c.channel])}" class="${UI.pay === PAY_N[c.channel] ? 'on' : ''}">${esc(PAY_N[c.channel])}</button>`).join('')}</div>${paymentWxBlocked() ? paymentWxTip(pr.id) : ''}<p class="mut2">当前真实付款暂不支持代金券。</p><div class="sum"><div class="tot"><span>合计</span><b class="num">${yuan2(pr.price)}</b></div></div><button class="pill lg" data-act="do-pay" data-id="${pr.id}" id="payBtn" ${channels.length ? '' : 'disabled'}>${channels.length ? `${payVerb(UI.pay)} ${yuan2(pr.price)}` : paymentWxBlocked() ? '请在浏览器中打开后付款' : '当前设备暂无可用支付方式'}</button>`;
   }
   const ded = vcDed(pr), cash = r2(pr.price - ded), w = vcWasteOf(pr), gate = w > 0 && !UI.vcOk;
   return `${tradeNotice('paidCheckout')}${vcPick(pr)}${cash > 0 && !API.on() ? `<div class="pays">${[['微信支付','green'],['支付宝','blue'],['银行卡','ink']].map(([m,c]) => `<button data-act="paym" data-m="${m}" class="${UI.pay===m?'on':''}"><i style="background:${INK[c]}"></i>${m}</button>`).join('')}</div>` : ''}
@@ -11029,7 +11032,7 @@ ACTIONS['order-pay']=async b => {
   const row=STATE.orders.find(o => o.id === b.dataset.id); if (b.disabled || !row || !tradeOrderGuard(row,'canPay')) return;
   const current=accountSession(), sh=b.closest?.('.sheet'); b.disabled=true;
   try { const request = tradeSource(row) === 'live' ? {paymentScene:paymentScene(row.payMethod || PAY_M[row.pay])} : {};
-    if (tradeSource(row) === 'live' && !request.paymentScene){ toast('当前环境不支持这个支付方式，请在支持的浏览器中打开订单','orange','x'); return; }
+    if (tradeSource(row) === 'live' && !request.paymentScene){ toast(paymentWxBlocked() && (row.payMethod || PAY_M[row.pay]) === 'alipay' ? '微信里打不开支付宝：点右上角「···」选「在浏览器打开」，登录后从订单里继续付款' : '当前环境不支持这个支付方式，请在支持的浏览器中打开订单','orange','x'); return; }
     const o=await tradePost('/orders/'+encodeURIComponent(row.id)+'/pay',request,tradeSource(row) === 'free' ? 'freeClaim' : 'paidCheckout'); if (!current()) return;
     if (o.status !== 'paid'){ if (tradeSource(o) === 'live' || tradeSource(o) === 'mock' && o.payment) paymentCheckout(o,false,true); else tradePendingOrder(o); return; } liveApplyOrder(o); const pr=P(o.productId);
     if (pr && sh?.isConnected) paidUI(pr,sh,o); else { toast('订单已确认，请在资源库查看','green'); rerender(); }
@@ -11043,10 +11046,23 @@ function paymentChannels(){
 }
 function paymentScene(channel, allowed){
   const scenes = allowed || tradeCaps()?.channels?.find(c => c.channel === channel)?.scenes || [];
-  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent, mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua), wechat = /MicroMessenger/i.test(ua);
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent, mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1, wechat = /MicroMessenger/i.test(ua);
+  // iPadOS 的 Safari 自称 Macintosh，靠触点数认出来：走手机网站支付，能直接拉起支付宝 App，不用扫码。
   const preference = channel === 'wechat' ? wechat ? ['jsapi','native'] : mobile ? ['h5','native'] : ['native'] : channel === 'alipay' ? wechat ? [] : mobile ? ['wap','page'] : ['page'] : [];
   return preference.find(s => scenes.includes(s)) || null;
 }
+/* 微信内置浏览器打不开支付宝（支付宝的限制）。配了支付宝时给出「在浏览器打开」的引导，并能复制商品链接。 */
+function paymentWxBlocked(){
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  return /MicroMessenger/i.test(ua) && !!tradeCaps()?.channels?.some(c => c.channel === 'alipay');
+}
+function paymentWxTip(id){
+  return `<div class="pay-wx"><b>微信里打不开支付宝</b><span>点右上角「···」，选「在浏览器打开」，在浏览器里登录后付款。</span><button class="pill sm lt" data-act="pay-wx-copy" data-id="${esc(id)}">复制商品链接</button></div>`;
+}
+ACTIONS['pay-wx-copy']=b => {
+  const u=shareUrl('prod',b.dataset.id), ok=() => toast('链接已复制，到浏览器里粘贴打开','green','check');
+  try { navigator.clipboard.writeText(u).then(ok,() => fallbackCopy(u) ? ok() : toast(u,'blue')); } catch(e){ fallbackCopy(u) ? ok() : toast(u,'blue'); }
+};
 function paymentMarker(value){
   if (typeof store === 'undefined') return null;
   if (value !== undefined) store.set('payment-pending', value);

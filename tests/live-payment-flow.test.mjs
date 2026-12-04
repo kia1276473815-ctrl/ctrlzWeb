@@ -181,3 +181,30 @@ test('买家刚点付款时支付宝收银台直接同页打开，按钮保留�
  h=realm();const bad=alipay({action:{type:'redirect',url:'https://alipay.com.evil.invalid/pay'}});h.setResponder(async()=>bad);h.ctx.paymentCheckout(bad,false,true);await h.settle();
  assert.deepEqual(navs(h),[],'非支付宝域名不跳');
 });
+test('iPad 的 Safari 自称 Macintosh 时按触点数认成手机，支付宝走手机网站支付',()=>{
+ const h=realm();h.ctx.navigator.userAgent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15';
+ assert.equal(h.ctx.paymentScene('alipay'),'page','真的 Mac 没有触点，仍走电脑网站支付');
+ h.ctx.navigator.maxTouchPoints=5;assert.equal(h.ctx.paymentScene('alipay'),'wap');
+ h.ctx.navigator.userAgent='Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) Mobile/15E148';h.ctx.navigator.maxTouchPoints=0;assert.equal(h.ctx.paymentScene('alipay'),'wap');
+});
+test('微信里只有支付宝可用时，付款面板引导在浏览器打开并能复制商品链接',async()=>{
+ const h=realm();h.run(`TRADE.value=normalizeTrade(${JSON.stringify({...caps,channels:[channels[1]]})});`);
+ Object.assign(h.ctx,{payVerb:m=>'用'+m+'支付',shareUrl:(k,id)=>`https://fixture.test/s/i/${id}`,fallbackCopy:()=>false});
+ vm.runInContext(section('function payBox(pr){','ACTIONS.buy0 ='),h.ctx);
+ assert.equal(h.ctx.payBox({id:'p',live:true,price:12.34}).includes('pay-wx'),false,'普通浏览器不出引导');
+ h.ctx.navigator.userAgent='Mozilla/5.0 (iPhone) MicroMessenger/8.0';
+ const html=h.ctx.payBox({id:'p',live:true,price:12.34});
+ assert.match(html,/微信里打不开支付宝/);assert.match(html,/在浏览器打开/);assert.match(html,/data-act="pay-wx-copy" data-id="p"/);
+ assert.match(html,/id="payBtn" disabled>请在浏览器中打开后付款/);
+ const copied=[];h.ctx.navigator.clipboard={writeText:async u=>{copied.push(u);}};
+ h.ctx.ACTIONS['pay-wx-copy']({dataset:{id:'p'}});await h.settle();
+ assert.deepEqual(copied,['https://fixture.test/s/i/p']);assert.match(h.notices.at(-1)[0],/链接已复制/);
+ h.run(`TRADE.value=normalizeTrade(${JSON.stringify(caps)});`);
+ assert.doesNotMatch(h.ctx.payBox({id:'p',live:true,price:12.34}),/id="payBtn" disabled/,'同时开了微信支付时仍可在微信里付款');
+});
+test('微信里继续付款支付宝订单时不发请求，提示到浏览器打开',async()=>{
+ const h=realm();h.ctx.navigator.userAgent='Android MicroMessenger';h.ctx.tradeFailure=e=>h.notices.push(e);
+ h.ctx.STATE.orders=[{...order({payMethod:'alipay',payment:null}),live:true}];
+ await h.ctx.ACTIONS['order-pay']({dataset:{id:'order-1'},disabled:false,closest:()=>null,isConnected:true});
+ assert.equal(h.calls.length,0);assert.match(h.notices.at(-1)[0],/微信里打不开支付宝.*在浏览器打开/);
+});
