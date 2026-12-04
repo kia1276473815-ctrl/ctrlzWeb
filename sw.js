@@ -84,7 +84,7 @@ self.addEventListener('message', e => {
 /* 网页推送：服务器推来的通知显示在系统通知栏；点一下打开（或切到）网页对应的页面 */
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch(err){ d = {body: e.data && e.data.text()}; }
-  e.waitUntil(self.registration.showNotification(d.title || 'CTRL Z', {body: d.body || '', tag: d.tag || 'ctrlz', renotify: true, icon: 'icons/icon-192.png?v=20261111', badge: 'icons/icon-192.png?v=20261111', data: {url: d.url || '/#msg'}}));
+  e.waitUntil(self.registration.showNotification(d.title || 'CTRL Z', {body: d.body || '', tag: d.tag || 'ctrlz', renotify: true, icon: 'icons/icon-192.png?v=20261205', badge: 'icons/icon-192.png?v=20261205', data: {url: d.url || '/#msg'}}));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close(); const url = new URL(e.notification.data && e.notification.data.url || '/#msg', self.location.origin).href;
