@@ -68,6 +68,55 @@ test('返回页面从持久标记只GET恢复，隐藏页暂停且不使用返�
  const h=realm();h.saved.set('payment-pending',{base:h.ctx.API.base,uid:h.ctx.ME,orderId:'order-1',at:Date.now()});
  h.ctx.document.hidden=true;h.ctx.paymentRestore();assert.equal(h.calls.length,0);h.ctx.document.hidden=false;h.ctx.paymentRestore();await h.settle();assert.equal(h.calls.length,1);assert.equal(h.grants.length,0);assert.equal(h.calls[0].method,'GET');
 });
+test('支付宝回跳无本地标记也能确认订单，只按当前登录态下的订单GET发放权益',async()=>{
+ const h=realm(), replaced=[];
+ Object.assign(h.ctx.location,{href:'https://fixture.invalid/?api=self&paymentOrder=order-1&trade_status=TRADE_SUCCESS&sign=untrusted#shop'});
+ h.ctx.history={state:{ctrlz:1},replaceState:(state,_,href)=>{replaced.push([state,href]);h.ctx.location.href=href;}};
+ let paid=false;
+ const payment={...order().payment,channel:'alipay',scene:'page',action:{type:'redirect',url:'https://openapi.alipay.com/gateway.do'}};
+ h.setResponder(async()=>order({payMethod:'alipay',payment,status:paid?'paid':'pending'}));
+ h.ctx.paymentRestore();await h.settle();
+ assert.deepEqual(replaced,[[{ctrlz:1},'https://fixture.invalid/?api=self#shop']]);
+ assert.match(h.panel.innerHTML,/正在确认付款/);
+ assert.doesNotMatch(h.panel.innerHTML,/payment-launch|payment-mock|<svg/);
+ assert.equal(h.grants.length,0);
+ await h.ctx.ACTIONS['payment-launch']({disabled:false,closest:()=>h.panel});
+ paid=true;await h.tick();
+ assert.equal(h.grants.length,1);
+ assert(h.calls.length>1&&h.calls.every(c=>c.method==='GET'&&c.path==='/orders/order-1'));
+});
+test('未登录时保留回跳订单线索，随后查不到受权订单也不会发放权益',async()=>{
+ const h=realm();
+ let signedIn=false;h.ctx.liveUser=()=>signedIn;
+ h.ctx.location.href='https://fixture.invalid/?paymentOrder=order-1&trade_status=TRADE_SUCCESS';
+ h.ctx.history={state:null,replaceState:(_,__,href)=>h.ctx.location.href=href};
+ h.setResponder(async()=>{throw Error('order not found');});
+ h.ctx.paymentRestore();await h.settle();
+ assert.equal(h.calls.length,0);
+ assert.match(h.ctx.location.href,/paymentOrder=order-1/);
+ signedIn=true;h.ctx.paymentRestore();await h.settle();
+ assert.deepEqual(h.calls.map(({method,path})=>[method,path]),[['GET','/orders/order-1']]);
+ assert.equal(h.grants.length,0);
+ assert.equal(h.timers.size,0);
+});
+test('拒绝含有重复或无效订单号的回跳参数',async()=>{
+ for(const query of ['paymentOrder=order-1&paymentOrder=order-2','paymentOrder=../order-1']){
+   const h=realm();
+   h.ctx.location.href='https://fixture.invalid/?'+query+'&sign=untrusted';
+   h.ctx.history={state:null,replaceState:(_,__,href)=>h.ctx.location.href=href};
+   h.ctx.paymentRestore();await h.settle();
+   assert.equal(h.ctx.location.href,'https://fixture.invalid/');
+   assert.equal(h.calls.length,0);
+ }
+});
+test('API 初始化移除服务器参数时保留还未确认的回跳订单号',()=>{
+ const location=new URL('http://localhost/?api=&paymentOrder=order-1&sign=untrusted#shop'), values=new Map();
+ const urls=[], ctx=vm.createContext({URL,URLSearchParams,location,document:{querySelector:()=>null},
+   history:{state:null,replaceState:(_,__,url)=>urls.push(url)},
+   store:{get:(key,fallback)=>values.get(key)??fallback,set:(key,value)=>values.set(key,value)}});
+ vm.runInContext(section('const API = {','API.init();')+'\nAPI.init();',ctx);
+ assert.deepEqual(urls,['/?paymentOrder=order-1&sign=untrusted#shop']);
+});
 test('JSAPI取消仅提示，不能将SDK回调当成订单已付款',async()=>{
  const h=realm();const p=order({payment:{...order().payment,scene:'jsapi',action:{type:'jsapi',appId:'app',timeStamp:'1',nonceStr:'nonce',package:'prepay_id=fixture',signType:'RSA',paySign:'fixture'}}});
  h.setResponder(async()=>p);h.ctx.paymentCheckout(p);await h.settle();let callback;h.ctx.WeixinJSBridge={invoke:(name,args,fn)=>{assert.equal(name,'getBrandWCPayRequest');assert.equal(args.package,'prepay_id=fixture');callback=fn;}};

@@ -10017,7 +10017,7 @@ const API = {
   base: '', tok: null, _ref: null, epoch:0,
   init(){
     this.tradeReset?.();
-    const q = new URLSearchParams(location.search).get('api'), served = document.querySelector('meta[name="ctrlz-api"]')?.content === 'self';
+    const params = new URLSearchParams(location.search), q = params.get('api'), served = document.querySelector('meta[name="ctrlz-api"]')?.content === 'self';
     /* 网页是 ctrlz-server 给的：一直连它自己（不会掉回本地模拟）。?api= 指向别的地方一律不认，不然一条链接就能让这次输入的密码、
        动态口令都发到别人的服务器，还能回伪造的内容。
        · 留空（?api=）只有本机测试才切回本地模拟：在线上它会把人悄悄登出、换成示例数据
@@ -10028,7 +10028,13 @@ const API = {
       : served || !plain || (asked !== store.get('apiBase', '') && !confirm(`这个链接要把网站连到 ${asked}。账号、密码都会发给那台服务器，不是你自己的服务器请点取消。`));
     const want = asked !== null && !foreign ? asked : served ? location.origin : null;
     if (want !== null && want !== store.get('apiBase', '')){ try{sessionStorage.removeItem('ctrlz2.staff');}catch(_){} store.set('apiBase', want); store.set('apiTok', null); }   // 换服务同时清除旧后台会话，不能向新服务发送旧令牌。
-    if (q !== null) history.replaceState(history.state, '', location.pathname + location.hash);
+    if (q !== null){
+      if (params.has('paymentOrder')){
+        // 回跳订单号需要保留到登录完成，仍由订单接口核对。
+        params.delete('api');
+        history.replaceState(history.state, '', location.pathname + '?' + params + location.hash);
+      } else history.replaceState(history.state, '', location.pathname + location.hash);
+    }
     if (foreign) setTimeout(() => toast('链接里带的服务器地址不可信，已忽略', 'orange', 'x'), 1200);
     this.base = store.get('apiBase', ''); this.tok = store.get('apiTok', null);
     const proto = document.querySelector('#ftProto'); if (proto) proto.hidden = this.on();
@@ -11080,29 +11086,31 @@ function paymentQrMarkup(url){
 function paymentMessage(job,text){
   if (job?.panel?.isConnected){ const label = $('[data-payment-message]',job.panel); if (label) label.textContent=text; }
 }
-function paymentCheckout(o){
+function paymentCheckout(o, statusOnly=false){
   if (!o?.id || !['live','mock'].includes(tradeSource(o))) return tradePendingOrder(o);
   paymentSettleAttempt(o);
   STATE.orders=[apiOrder(o),...STATE.orders.filter(x => x.id !== o.id)];
   paymentMarker({base:API.base,uid:ME,orderId:o.id,source:tradeSource(o),at:Date.now()});
   const p=o.payment, action=p?.action, mock=tradeSource(o) === 'mock', terminal=o.status !== 'pending' || ['closed','failed','expired'].includes(p?.status);
   let body='';
-  try {
-    if (mock) body='<p class="mut2">内测模拟付款，不会实际扣款。请使用下面的模拟按钮，不要扫描任何付款码。</p>'+(!terminal && p?.attemptId && tradeCaps()?.mode === 'mock' ? '<button class="pill lg" data-act="payment-mock">模拟付款成功（不会扣款）</button>' : '');
-    else if (!terminal && action?.type === 'qr') body=paymentQrMarkup(paymentSafeUrl(action.url,p.channel,true))+'<p>请用微信扫一扫完成付款。</p>';
-    else if (!terminal && action?.type === 'redirect') { paymentSafeUrl(action.url,p.channel); body=`<button class="pill lg" data-act="payment-launch">前往${esc(PAY_N[p.channel] || '支付页面')}付款</button>`; }
-    else if (!terminal && action?.type === 'jsapi') body='<button class="pill lg" data-act="payment-launch">打开微信支付</button>';
-  } catch(e){ body=`<p class="mut2">${esc(e.message)}</p>`; }
-  const message=terminal ? '本次付款已结束。请查询订单确认最终结果。' : body ? '付款后正在等待渠道确认。关闭面板不会取消订单。' : '付款参数暂不可用。请先查询状态，再从订单详情继续付款。';
+  if (!statusOnly){
+    try {
+      if (mock) body='<p class="mut2">内测模拟付款，不会实际扣款。请使用下面的模拟按钮，不要扫描任何付款码。</p>'+(!terminal && p?.attemptId && tradeCaps()?.mode === 'mock' ? '<button class="pill lg" data-act="payment-mock">模拟付款成功（不会扣款）</button>' : '');
+      else if (!terminal && action?.type === 'qr') body=paymentQrMarkup(paymentSafeUrl(action.url,p.channel,true))+'<p>请用微信扫一扫完成付款。</p>';
+      else if (!terminal && action?.type === 'redirect') { paymentSafeUrl(action.url,p.channel); body=`<button class="pill lg" data-act="payment-launch">前往${esc(PAY_N[p.channel] || '支付页面')}付款</button>`; }
+      else if (!terminal && action?.type === 'jsapi') body='<button class="pill lg" data-act="payment-launch">打开微信支付</button>';
+    } catch(e){ body=`<p class="mut2">${esc(e.message)}</p>`; }
+  }
+  const message=terminal ? '本次付款已结束。请查询订单确认最终结果。' : statusOnly ? '正在确认付款，请勿重复支付。' : body ? '付款后正在等待渠道确认。关闭面板不会取消订单。' : '付款参数暂不可用。请先查询状态，再从订单详情继续付款。';
   sheet(`<h3>${mock ? '模拟订单付款' : '订单付款'}</h3><p style="overflow-wrap:anywhere">${esc(o.title || o.no || '')}</p><div class="sum"><div class="tot"><span>${mock ? '模拟金额' : '实付'}</span><b class="num">${yuan2(f2y(o.cashAmount ?? o.price))}</b></div></div>${body}<p class="mut2" data-payment-message role="status" aria-live="polite">${message}</p><div class="ad-acts"><button class="pill lt" data-act="payment-check">查询付款状态</button><button class="pill lt" data-act="payment-pause">稍后查看</button></div>`, panel => {
     panel.dataset.paymentOrder=o.id;
-    paymentWatch(o.id,panel,o);
+    paymentWatch(o.id,panel,o,statusOnly);
     return () => { if (PAYMENT_FLOW.job?.panel === panel) paymentStop(); };
   });
 }
-function paymentWatch(orderId,panel=null,order=null){
+function paymentWatch(orderId,panel=null,order=null,fromReturn=false){
   paymentStop();
-  const job={orderId,panel,order,current:accountSession(),base:API.base,uid:ME,started:Date.now(),busy:false,stopped:false,timer:null};
+  const job={orderId,panel,order,fromReturn,current:accountSession(),base:API.base,uid:ME,started:Date.now(),busy:false,stopped:false,timer:null};
   PAYMENT_FLOW.job=job;
   void paymentCheck(job);
   return job;
@@ -11128,9 +11136,11 @@ async function paymentCheck(job=PAYMENT_FLOW.job){
     STATE.orders=[apiOrder(o),...STATE.orders.filter(x => x.id !== o.id)];
     if (['closed','failed','refunded'].includes(o.status) || ['closed','failed','expired'].includes(o.payment?.status)){
       paymentMessage(job,o.status === 'refunded' ? '订单已退款。请在订单详情查看。' : '本次付款已关闭或未完成。请在订单详情查看，再决定是否重新付款。');
+      if (job.fromReturn && !job.panel?.isConnected) toast(o.status === 'refunded' ? '订单已退款' : '本次付款已关闭或未完成，请在订单详情查看','blue');
       paymentMarker(null); paymentStop(); rerender(); return;
     }
-    paymentMessage(job,'尚未确认付款。请完成支付；如已扣款，请等待确认，不要重复支付。');
+    if (job.fromReturn && !job.panel){ paymentCheckout(o,true); return; }
+    paymentMessage(job,job.fromReturn ? '正在确认付款，请勿重复支付。' : '尚未确认付款。请完成支付；如已扣款，请等待确认，不要重复支付。');
   } catch(e){
     if (job.stopped || job !== PAYMENT_FLOW.job || !job.current()) return;
     paymentMessage(job,'暂时无法读取付款状态。请稍后点“查询付款状态”，不要重复支付。');
@@ -11142,6 +11152,16 @@ async function paymentCheck(job=PAYMENT_FLOW.job){
 }
 function paymentRestore(){
   if (!API.on() || typeof liveUser === 'undefined' || !liveUser() || typeof document !== 'undefined' && document.hidden) return;
+  // 回跳只提供订单号。付款状态由当前登录会话下的订单 GET 确认。
+  if (typeof location.href === 'string' && typeof history !== 'undefined'){
+    const url=new URL(location.href), [orderId,...duplicates]=url.searchParams.getAll('paymentOrder');
+    if (orderId !== undefined){
+      url.searchParams.delete('paymentOrder');
+      for (const key of ['app_id','auth_app_id','charset','method','out_trade_no','seller_id','sign','sign_type','timestamp','total_amount','trade_no','trade_status','version']) url.searchParams.delete(key);
+      history.replaceState(history.state,'',url.href);
+      if (!duplicates.length && /^[A-Za-z0-9_-]{1,80}$/.test(orderId)){ paymentWatch(orderId,null,null,true); return; }
+    }
+  }
   const marker=paymentMarker();
   if (!marker || marker.base !== API.base || marker.uid !== ME || typeof marker.orderId !== 'string') return;
   if (PAYMENT_FLOW.job){ if (!PAYMENT_FLOW.job.timer && Date.now()-PAYMENT_FLOW.job.started < 300_000) void paymentCheck(); return; }
@@ -11155,7 +11175,7 @@ ACTIONS['payment-check']=b => {
 ACTIONS['payment-pause']=() => { paymentStop(); closeSheet(); toast('订单已保留，可在订单详情继续查看','blue'); };
 ACTIONS['payment-mock']=async b => {
   const job=PAYMENT_FLOW.job,panel=b.closest?.('.sheet'),p=job?.order?.payment;
-  if (!job || job.panel !== panel || !job.current() || job.base !== API.base || tradeSource(job.order) !== 'mock' || tradeCaps()?.mode !== 'mock' || !p?.attemptId || b.disabled) return;
+  if (!job || job.fromReturn || job.panel !== panel || !job.current() || job.base !== API.base || tradeSource(job.order) !== 'mock' || tradeCaps()?.mode !== 'mock' || !p?.attemptId || b.disabled) return;
   b.disabled=true;
   try { await tradePost('/pay/mock/'+encodeURIComponent(p.attemptId),{kind:'payment'},'paidCheckout'); if (!job.stopped && job.current()) await paymentCheck(job); }
   catch(e){ if (!job.stopped && job.current()) paymentMessage(job,'暂时无法确认模拟结果，请查询订单状态后再操作。'); }
@@ -11163,7 +11183,7 @@ ACTIONS['payment-mock']=async b => {
 };
 ACTIONS['payment-launch']=async b => {
   const job=PAYMENT_FLOW.job, panel=b.closest?.('.sheet');
-  if (!job || panel !== job.panel || !job.current() || job.base !== API.base || job.uid !== ME || b.disabled) return;
+  if (!job || job.fromReturn || panel !== job.panel || !job.current() || job.base !== API.base || job.uid !== ME || b.disabled) return;
   const p=job.order?.payment, action=p?.action;
   if (p?.expiresAt && Date.parse(p.expiresAt) <= Date.now()){ paymentMessage(job,'本次付款参数已过期，请查询状态后从订单详情继续付款。'); return; }
   try {
