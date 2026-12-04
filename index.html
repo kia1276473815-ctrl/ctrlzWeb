@@ -3607,12 +3607,16 @@ function rngSet(id, v, fire=true){
 /* 提示条。显示时长按字数算（读得完，2.2–6 秒）；声音跟着结果走：成功「叮」，警告 / 出错是轻的「嗒」，普通信息不出声（苹果：反馈的声音要和原因一致）。
    o.undo：带「撤销」按钮（5 秒），点了调用 o.undo()；o.ms：自定义时长 */
 function toast(msg, c='green', icon='check', o = {}){
-  const el = document.createElement('div'); el.className = 'toast c-' + c;
+  // 同一句提示还在屏幕上就不再叠一条（比如断网时多个请求同时报「连不上服务器」），只把它的显示时间重新算、轻轻弹一下
+  const key = c + '|' + icon + '|' + msg, box = $('#toasts');
+  if (!o.undo && box){ const dup = [...box.children].find(x => x.dataset.key === key && !x.dataset.out); if (dup?._again){ dup._again(); return dup; } }
+  const el = document.createElement('div'); el.className = 'toast c-' + c; el.dataset.key = key;
   el.innerHTML = `<i>${IC[icon] || IC.check}</i><span>${msg}</span>${o.undo ? '<button class="t-undo" type="button">撤销</button>' : ''}`; $('#toasts').appendChild(el);
   const bad = c === 'orange' || c === 'red' || icon === 'x' || icon === 'lock'; if (bad) sfx('tick'); else if (c !== 'blue') sfx('ok');
   const len = String(msg).replace(/<[^>]+>/g, '').length, ms = o.ms || (o.undo ? 5000 : clamp(1600 + len * 55, 2200, 6000));
   const out = () => { if (!el.isConnected || el.dataset.out) return; el.dataset.out = 1; el.style.transition = 'opacity .25s, transform .25s'; el.style.opacity = 0; el.style.transform = `translateY(${isMob() ? 8 : -8}px)`; setTimeout(() => el.remove(), 260); };
-  const t = setTimeout(out, ms);
+  let t = setTimeout(out, ms);
+  if (!o.undo) el._again = () => { clearTimeout(t); t = setTimeout(out, ms); if (typeof fxPop === 'function') fxPop(el, 'fx-up'); };
   if (o.undo) $('.t-undo', el).addEventListener('click', () => { clearTimeout(t); try { o.undo(); } finally { out(); } }, {once:true});
   return el;
 }
@@ -11027,7 +11031,7 @@ ACTIONS['order-pay']=async b => {
   try { const request = tradeSource(row) === 'live' ? {paymentScene:paymentScene(row.payMethod || PAY_M[row.pay])} : {};
     if (tradeSource(row) === 'live' && !request.paymentScene){ toast('当前环境不支持这个支付方式，请在支持的浏览器中打开订单','orange','x'); return; }
     const o=await tradePost('/orders/'+encodeURIComponent(row.id)+'/pay',request,tradeSource(row) === 'free' ? 'freeClaim' : 'paidCheckout'); if (!current()) return;
-    if (o.status !== 'paid'){ if (tradeSource(o) === 'live' || tradeSource(o) === 'mock' && o.payment) paymentCheckout(o); else tradePendingOrder(o); return; } liveApplyOrder(o); const pr=P(o.productId);
+    if (o.status !== 'paid'){ if (tradeSource(o) === 'live' || tradeSource(o) === 'mock' && o.payment) paymentCheckout(o,false,true); else tradePendingOrder(o); return; } liveApplyOrder(o); const pr=P(o.productId);
     if (pr && sh?.isConnected) paidUI(pr,sh,o); else { toast('订单已确认，请在资源库查看','green'); rerender(); }
   } catch(e){ if (current()) tradeFailure(e); } finally { if (b.isConnected) b.disabled=false; }
 };
@@ -11086,25 +11090,28 @@ function paymentQrMarkup(url){
 function paymentMessage(job,text){
   if (job?.panel?.isConnected){ const label = $('[data-payment-message]',job.panel); if (label) label.textContent=text; }
 }
-function paymentCheckout(o, statusOnly=false){
+// launch：买家刚点了付款（新建订单或订单详情里继续付款）。支付宝收银台是同页跳转，直接打开，省掉再点一次「前往支付宝付款」；
+// 回跳恢复、状态查询都不会自动跳。面板和按钮保留，跳转失败或被拦时还能手动点。
+function paymentCheckout(o, statusOnly=false, launch=false){
   if (!o?.id || !['live','mock'].includes(tradeSource(o))) return tradePendingOrder(o);
   paymentSettleAttempt(o);
   STATE.orders=[apiOrder(o),...STATE.orders.filter(x => x.id !== o.id)];
   paymentMarker({base:API.base,uid:ME,orderId:o.id,source:tradeSource(o),at:Date.now()});
   const p=o.payment, action=p?.action, mock=tradeSource(o) === 'mock', terminal=o.status !== 'pending' || ['closed','failed','expired'].includes(p?.status);
-  let body='';
+  let body='', jump=null;
   if (!statusOnly){
     try {
       if (mock) body='<p class="mut2">内测模拟付款，不会实际扣款。请使用下面的模拟按钮，不要扫描任何付款码。</p>'+(!terminal && p?.attemptId && tradeCaps()?.mode === 'mock' ? '<button class="pill lg" data-act="payment-mock">模拟付款成功（不会扣款）</button>' : '');
       else if (!terminal && action?.type === 'qr') body=paymentQrMarkup(paymentSafeUrl(action.url,p.channel,true))+'<p>请用微信扫一扫完成付款。</p>';
-      else if (!terminal && action?.type === 'redirect') { paymentSafeUrl(action.url,p.channel); body=`<button class="pill lg" data-act="payment-launch">前往${esc(PAY_N[p.channel] || '支付页面')}付款</button>`; }
+      else if (!terminal && action?.type === 'redirect') { const url=paymentSafeUrl(action.url,p.channel); if (launch && p.channel === 'alipay' && !(p.expiresAt && Date.parse(p.expiresAt) <= Date.now())) jump=url; body=`<button class="pill lg" data-act="payment-launch">前往${esc(PAY_N[p.channel] || '支付页面')}付款</button>`; }
       else if (!terminal && action?.type === 'jsapi') body='<button class="pill lg" data-act="payment-launch">打开微信支付</button>';
     } catch(e){ body=`<p class="mut2">${esc(e.message)}</p>`; }
   }
-  const message=terminal ? '本次付款已结束。请查询订单确认最终结果。' : statusOnly ? '正在确认付款，请勿重复支付。' : body ? '付款后正在等待渠道确认。关闭面板不会取消订单。' : '付款参数暂不可用。请先查询状态，再从订单详情继续付款。';
+  const message=terminal ? '本次付款已结束。请查询订单确认最终结果。' : statusOnly ? '正在确认付款，请勿重复支付。' : jump ? '正在打开支付宝收银台…没有自动跳转的话，点上面的按钮。付完回到这里会自动确认。' : body ? '付款后正在等待渠道确认。关闭面板不会取消订单。' : '付款参数暂不可用。请先查询状态，再从订单详情继续付款。';
   sheet(`<h3>${mock ? '模拟订单付款' : '订单付款'}</h3><p style="overflow-wrap:anywhere">${esc(o.title || o.no || '')}</p><div class="sum"><div class="tot"><span>${mock ? '模拟金额' : '实付'}</span><b class="num">${yuan2(f2y(o.cashAmount ?? o.price))}</b></div></div>${body}<p class="mut2" data-payment-message role="status" aria-live="polite">${message}</p><div class="ad-acts"><button class="pill lt" data-act="payment-check">查询付款状态</button><button class="pill lt" data-act="payment-pause">稍后查看</button></div>`, panel => {
     panel.dataset.paymentOrder=o.id;
     paymentWatch(o.id,panel,o,statusOnly);
+    if (jump) location.assign(jump);
     return () => { if (PAYMENT_FLOW.job?.panel === panel) paymentStop(); };
   });
 }
@@ -12231,7 +12238,7 @@ wrapAct('do-pay', async (orig, b) => { const pr = P(b.dataset.id); if (!API.on()
   const attempt = orderAttempt(pr,{productId:pr.id,payMethod:method,...(real ? {paymentScene:scene} : {}),...(v ? {useVoucher:true,voucherId:v.id,confirmWaste:true} : {useVoucher:false})});
   try { const o = await tradePost('/orders',attempt.body,tradePurchaseKind(pr)); if (!current()) return;
     attempt.remember?.(o);
-    if (o.status !== 'paid'){ if (real || tradeSource(o) === 'mock' && o.payment) paymentCheckout(o); else { if (sh.isConnected) closeSheet(); tradePendingOrder(o); } return; }
+    if (o.status !== 'paid'){ if (real || tradeSource(o) === 'mock' && o.payment) paymentCheckout(o,false,true); else { if (sh.isConnected) closeSheet(); tradePendingOrder(o); } return; }
     attempt.done(); liveApplyOrder(o); try { LSHOP.wallet = await API.req('GET', '/me/wallet'); } catch(e){}
     if (!current()) return; if (sh.isConnected) paidUI(pr, sh, o); else toast('订单已确认，请在资源库查看','green'); }
   catch(err){ if (!current()) return; if (['order_closed','payment_failed'].includes(err.code)) attempt.done(); if (sh.isConnected) closeSheet(); tradeFailure(err); if (/^voucher_/.test(err.code || '')) try { LSHOP.wallet = await API.req('GET', '/me/wallet'); } catch(e){} } finally { if (b.isConnected) b.disabled=false; } });

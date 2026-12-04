@@ -162,3 +162,22 @@ test('GET异步确认paid后释放创建订单的提交键，退款后可发起�
  h.setResponder(async()=>order({status:'paid'}));h.ctx.paymentCheckout(order());await h.settle();
  assert.equal(h.grants.length,1);assert.notEqual(h.ctx.orderAttempt(p,body).body.requestKey,a.body.requestKey);
 });
+test('买家刚点付款时支付宝收银台直接同页打开，按钮保留兜底；其它情况不自动跳',async()=>{
+ const alipay=(extra={})=>order({payMethod:'alipay',payment:{...order().payment,channel:'alipay',scene:'page',action:{type:'redirect',url:'https://openapi.alipay.com/gateway.do?fixture=1'},...extra}});
+ const navs=h=>h.calls.filter(c=>c.navigation).map(c=>c.navigation);
+ let h=realm();h.setResponder(async()=>alipay());h.ctx.paymentCheckout(alipay(),false,true);await h.settle();
+ assert.deepEqual(navs(h),['https://openapi.alipay.com/gateway.do?fixture=1']);
+ assert.match(h.panel.innerHTML,/data-act="payment-launch"/);
+ assert.match(h.panel.innerHTML,/正在打开支付宝收银台/);
+ assert.equal(h.grants.length,0);
+ h=realm();h.setResponder(async()=>alipay());h.ctx.paymentCheckout(alipay());await h.settle();
+ assert.deepEqual(navs(h),[],'没有 launch 不自动跳');
+ h=realm();h.setResponder(async()=>alipay({expiresAt:new Date(Date.now()-1000).toISOString()}));h.ctx.paymentCheckout(alipay({expiresAt:new Date(Date.now()-1000).toISOString()}),false,true);await h.settle();
+ assert.deepEqual(navs(h),[],'过期参数不跳');
+ h=realm();h.setResponder(async()=>alipay());h.ctx.paymentCheckout(alipay(),true,true);await h.settle();
+ assert.deepEqual(navs(h),[],'回跳确认不再跳回支付宝');
+ h=realm();h.ctx.paymentCheckout(order(),false,true);await h.settle();
+ assert.deepEqual(navs(h),[],'微信扫码不跳');
+ h=realm();const bad=alipay({action:{type:'redirect',url:'https://alipay.com.evil.invalid/pay'}});h.setResponder(async()=>bad);h.ctx.paymentCheckout(bad,false,true);await h.settle();
+ assert.deepEqual(navs(h),[],'非支付宝域名不跳');
+});
